@@ -56,12 +56,15 @@ public sealed class RelaySendQueueTests
         route.Stall();
         const int FRAME = 4096;
 
-        for (var i = 0; i <= RelaySendQueue.MAX_QUEUED_BYTES / FRAME + 1; i++)
+        // The first frame is taken off the queue and held by the route: from then on nothing leaves the queue.
+        queue.Enqueue(new byte[FRAME], expendable: true);
+        await route.Blocked.WaitAsync(TimeSpan.FromSeconds(5), token);
+        for (var i = 0; i <= RelaySendQueue.MAX_QUEUED_BYTES / FRAME; i++)
         {
             queue.Enqueue(new byte[FRAME], expendable: true);
         }
 
-        Assert.True(queue.Dropped > 0);
+        Assert.Equal(1, queue.Dropped);
         Assert.Throws<IOException>(() => queue.Enqueue(new byte[FRAME], expendable: false));
         await stop.CancelAsync();
         await sending;
