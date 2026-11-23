@@ -550,6 +550,7 @@ public sealed class MainWindowTests
     {
         string[] Order() => [.. fixture.ViewModel.Participants.Select(p => p.Name)];
         Border Veil(string name) => ((Visual)fixture.Tile(name).Parent!).GetVisualChildren().OfType<Border>().Single(b => b.Classes.Contains("dragVeil"));
+        Border Frame(string name) => ((Visual)fixture.Tile(name).Parent!).GetVisualChildren().OfType<Border>().Single(b => b.Classes.Contains("dropFrame"));
         void Drag(string from, string to, bool drop = true)
         {
             var start = fixture.PointOf(fixture.Tile(from));
@@ -581,12 +582,19 @@ public sealed class MainWindowTests
         Assert.True(Veil("Вы").IsVisible, "The carried tile is dimmed.");
         Assert.False(Veil("Марина").IsVisible);
         Assert.Equal(1, fixture.Tile("Вы").Opacity);
-        Assert.Contains("dropTarget", fixture.Tile("Марина").Classes);
+        Assert.True(Frame("Марина").IsVisible, "The tile under the pointer is framed.");
+        Assert.False(Frame("Вы").IsVisible);
+
+        // The frame lies over the tile with its rounding: the square picture inside would cover a frame of the tile
+        // itself at the corners.
+        var children = ((Panel)fixture.Tile("Марина").Parent!).Children;
+        Assert.True(children.IndexOf(Frame("Марина")) > children.IndexOf(fixture.Tile("Марина")));
+        Assert.Equal(fixture.Tile("Марина").CornerRadius, Frame("Марина").CornerRadius);
         fixture.Window.MouseUp(fixture.PointOf(fixture.Tile("Марина")), MouseButton.Left);
         await fixture.Settle();
         Assert.Equal(["Марина", "Вы"], Order());
         Assert.False(Veil("Вы").IsVisible);
-        Assert.DoesNotContain("dropTarget", fixture.Tile("Марина").Classes);
+        Assert.False(Frame("Марина").IsVisible);
         Assert.True(fixture.PointOf(fixture.Tile("Марина")).Y < fixture.PointOf(fixture.Tile("Вы")).Y);
 
         // Switching the adjustable layout off restores the order of the session.

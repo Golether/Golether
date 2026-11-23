@@ -44,6 +44,12 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
     private static readonly TimeSpan _microphoneRestartDelay = TimeSpan.FromSeconds(1);
 
     /// <summary>
+    /// How long a microphone with echo cancellation must have worked for the canceller not to be blamed when it stops:
+    /// a canceller that cannot agree on a format fails at once.
+    /// </summary>
+    private static readonly TimeSpan _microphoneSettled = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// How many times in a row the sound output (or its echo reference) that stopped by itself is started again before
     /// the user is told (or the voices become the only reference).
     /// </summary>
@@ -80,6 +86,11 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
     /// When the microphone last gave sound, or its pipeline started (a timestamp of <see cref="TimeProvider.System"/>).
     /// </summary>
     private long _audioAlive;
+
+    /// <summary>
+    /// When the microphone pipeline was last started (a timestamp of <see cref="TimeProvider.System"/>).
+    /// </summary>
+    private long _audioStarted;
 
     /// <summary>
     /// Whether the running microphone pipeline cancels the echo, so a stall restarts it the way an error would.
@@ -291,6 +302,9 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
 
     /// <inheritdoc />
     public event EventHandler<VideoQualityChange>? VideoQualityChanged;
+
+    /// <inheritdoc />
+    public event EventHandler<MediaPathSample>? MediaPathMeasured;
 
     /// <inheritdoc />
     public event EventHandler<SpeakingChange>? SpeakingChanged;
@@ -575,7 +589,9 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
 
         _audioEchoCancellation = _audioCapture is not null;
         _audioCapture ??= TryStartMicrophone(echoCancellation: false);
-        Interlocked.Exchange(ref _audioAlive, TimeProvider.System.GetTimestamp());
+        var now = TimeProvider.System.GetTimestamp();
+        Interlocked.Exchange(ref _audioAlive, now);
+        Interlocked.Exchange(ref _audioStarted, now);
     }
 
     /// <summary>
@@ -793,15 +809,21 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
     /// <summary>
     /// Restarts a microphone pipeline that stopped by itself. A pipeline may start and fail a moment later (the
     /// formats of the device and of the echo canceller are agreed on only when sound flows); without this the
-    /// microphone would stay shown as on while nothing is sent.
+    /// microphone would stay shown as on while nothing is sent. A microphone that worked with echo cancellation for a
+    /// while comes back with it: otherwise one stall of the device would let the film reach the others for the rest of
+    /// the session.
     /// </summary>
     /// <param name="failed">The pipeline that failed.</param>
     /// <param name="echoCancellation">Whether it used echo cancellation.</param>
     private void OnMicrophoneFailed(GstPipeline failed, bool echoCancellation)
         => _ = Task.Run(async () =>
         {
-            // The echo canceller is the first suspect and is dropped at once; a device needs a moment.
-            if (!echoCancellation)
+            var keepsEcho = echoCancellation &&
+                TimeProvider.System.GetElapsedTime(Interlocked.Read(ref _audioStarted)) >= _microphoneSettled;
+
+            // An echo canceller that failed at once is the first suspect and is dropped without a pause; a device
+            // needs a moment.
+            if (!echoCancellation || keepsEcho)
             {
                 await Task.Delay(_microphoneRestartDelay).ConfigureAwait(false);
             }
@@ -814,11 +836,25 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
                     return;
                 }
 
+                // A microphone that worked for a while and then stopped starts a new series of attempts.
+                if (keepsEcho)
+                {
+                    _microphoneRestarts = 0;
+                }
+
                 if (_microphoneRestarts < MAX_MICROPHONE_RESTARTS)
                 {
                     _microphoneRestarts++;
-                    _logger.LogWarning("The microphone stopped; restarting it without echo cancellation ({Attempt} of {Limit})", _microphoneRestarts, MAX_MICROPHONE_RESTARTS);
-                    StartAudio(echoCancellation: false);
+                    if (keepsEcho)
+                    {
+                        _logger.LogWarning("The microphone stopped; restarting it ({Attempt} of {Limit})", _microphoneRestarts, MAX_MICROPHONE_RESTARTS);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("The microphone stopped; restarting it without echo cancellation ({Attempt} of {Limit})", _microphoneRestarts, MAX_MICROPHONE_RESTARTS);
+                    }
+
+                    StartAudio(echoCancellation: keepsEcho && (_echoReference is not null || _playback is not null));
                     return;
                 }
 
@@ -1235,19 +1271,30 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
         try
         {
             var changes = new List<VideoQualityChange>();
+            var samples = new List<MediaPathSample>();
             foreach (var peer in _peers.Values)
             {
                 try
                 {
-                    if (peer.UpdateVideoQuality())
+                    if (peer.UpdateVideoQuality(out var sample))
                     {
                         changes.Add(new VideoQualityChange(peer.Peer, peer.VideoQuality));
+                    }
+
+                    if (sample is not null)
+                    {
+                        samples.Add(sample);
                     }
                 }
                 catch (Exception ex) when (ex is GstException or ObjectDisposedException or InvalidOperationException)
                 {
                     _logger.LogDebug("Quality of {Peer} not updated: {Error}", peer.Peer.ToShortString(), ex.Message);
                 }
+            }
+
+            foreach (var sample in samples)
+            {
+                MediaPathMeasured?.Invoke(this, sample);
             }
 
             if (changes.Count == 0)
@@ -1281,6 +1328,13 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
     /// <returns>The loss and round trip, when reported.</returns>
     internal (double? Loss, double? RoundTrip) ReadNetworkStats(PeerId peer)
         => _peers.TryGetValue(peer, out var connection) ? connection.ReadNetworkStats() : (null, null);
+
+    /// <summary>
+    /// Gets the way the camera and voice of a participant take, as the statistics last told it (tests).
+    /// </summary>
+    /// <param name="peer">The participant.</param>
+    /// <returns>The way, or <see langword="null"/>.</returns>
+    internal string? MediaPathOf(PeerId peer) => _peers.TryGetValue(peer, out var connection) ? connection.MediaPath : null;
 
     /// <summary>
     /// Sends a participant the given camera stream regardless of the statistics (tests).

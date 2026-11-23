@@ -41,24 +41,15 @@ public sealed class TransferRateController
     public const long RATE_STEP = 64 * 1024;
 
     /// <summary>
-    /// The share by which the rate grows in one step on an empty queue.
+    /// The share by which the rate grows in one step on an empty queue: a few times less than a drop, so the rate
+    /// creeps up to what the line carries instead of jumping over it before the queue shows.
     /// </summary>
-    public const double GROWTH = 0.25;
+    public const double GROWTH = 0.1;
 
     /// <summary>
     /// The largest share by which the rate drops in one step.
     /// </summary>
     public const double MAX_DROP = 0.5;
-
-    /// <summary>
-    /// The number of the latest round trips whose smallest one is taken as the current: one late reply is noise.
-    /// </summary>
-    public const int CURRENT_SAMPLES = 2;
-
-    /// <summary>
-    /// The number of periods whose smallest round trips make the base of the line.
-    /// </summary>
-    public const int BASE_PERIODS = 10;
 
     /// <summary>
     /// The longest round trip taken into account: anything longer is not a measurement of the line.
@@ -71,24 +62,9 @@ public sealed class TransferRateController
     public static readonly TimeSpan TargetDelay = TimeSpan.FromMilliseconds(80);
 
     /// <summary>
-    /// The length of one period of the base history.
+    /// Measures the queue on the line.
     /// </summary>
-    public static readonly TimeSpan BasePeriod = TimeSpan.FromMinutes(1);
-
-    /// <summary>
-    /// The source of time.
-    /// </summary>
-    private readonly TimeProvider _timeProvider;
-
-    /// <summary>
-    /// The smallest round trip of each of the latest periods, the newest last.
-    /// </summary>
-    private readonly LinkedList<(long Start, TimeSpan Smallest)> _base = new();
-
-    /// <summary>
-    /// The latest round trips, the newest last.
-    /// </summary>
-    private readonly Queue<TimeSpan> _current = new();
+    private readonly QueueDelayEstimator _queue;
 
     /// <summary>
     /// Guards the state.
@@ -111,7 +87,7 @@ public sealed class TransferRateController
     /// <param name="timeProvider">The source of time, the system one by default.</param>
     public TransferRateController(TimeProvider? timeProvider = null)
     {
-        _timeProvider = timeProvider ?? TimeProvider.System;
+        _queue = new QueueDelayEstimator(timeProvider);
     }
 
     /// <summary>
@@ -157,7 +133,7 @@ public sealed class TransferRateController
 
         lock (_gate)
         {
-            var queue = MeasureQueue(roundTrip);
+            var queue = _queue.Add(roundTrip);
             _queueDelay = queue;
 
             var rate = _rate;
@@ -177,37 +153,5 @@ public sealed class TransferRateController
             _rate = rate;
             return changed;
         }
-    }
-
-    /// <summary>
-    /// Adds a round trip to the history and returns the delay of the queue: the current round trip above the base.
-    /// </summary>
-    /// <param name="roundTrip">The round trip.</param>
-    /// <returns>The delay of the queue.</returns>
-    private TimeSpan MeasureQueue(TimeSpan roundTrip)
-    {
-        var now = _timeProvider.GetTimestamp();
-        if (_base.Last is { } last && _timeProvider.GetElapsedTime(last.Value.Start, now) < BasePeriod)
-        {
-            last.Value = (last.Value.Start, roundTrip < last.Value.Smallest ? roundTrip : last.Value.Smallest);
-        }
-        else
-        {
-            _base.AddLast((now, roundTrip));
-            if (_base.Count > BASE_PERIODS)
-            {
-                _base.RemoveFirst();
-            }
-        }
-
-        _current.Enqueue(roundTrip);
-        if (_current.Count > CURRENT_SAMPLES)
-        {
-            _current.Dequeue();
-        }
-
-        var baseline = _base.Min(p => p.Smallest);
-        var current = _current.Min();
-        return current - baseline;
     }
 }

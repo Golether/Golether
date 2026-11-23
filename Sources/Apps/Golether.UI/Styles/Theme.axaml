@@ -129,9 +129,14 @@
   <Style Selector="Panel.dragged > Border.dragVeil">
     <Setter Property="IsVisible" Value="True" />
   </Style>
-  <Style Selector="Border.tile.dropTarget">
+  <Style Selector="Border.dropFrame">
     <Setter Property="BorderBrush" Value="{StaticResource GoletherAccent}" />
     <Setter Property="BorderThickness" Value="2" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Panel.dropTarget > Border.dropFrame">
+    <Setter Property="IsVisible" Value="True" />
   </Style>
   <Style Selector="Border.speakingFrame">
     <Setter Property="BorderBrush" Value="{StaticResource GoletherGood}" />

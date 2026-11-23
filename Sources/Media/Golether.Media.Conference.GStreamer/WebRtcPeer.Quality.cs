@@ -22,6 +22,16 @@ internal sealed partial class WebRtcPeer
     private const string REMOTE_INBOUND_STATS = "rtp-remote-inbound-stream-stats";
 
     /// <summary>
+    /// The name of the statistics of the candidate this side uses.
+    /// </summary>
+    private const string LOCAL_CANDIDATE_TYPE = "local-candidate";
+
+    /// <summary>
+    /// The name of the statistics of the candidate the other side uses.
+    /// </summary>
+    private const string REMOTE_CANDIDATE_TYPE = "remote-candidate";
+
+    /// <summary>
     /// How long a statistics request may take.
     /// </summary>
     private static readonly TimeSpan _statsTimeout = TimeSpan.FromSeconds(2);
@@ -40,6 +50,18 @@ internal sealed partial class WebRtcPeer
     /// Whether frames are skipped until a key frame of the newly chosen stream.
     /// </summary>
     private volatile bool _awaitingKeyFrame;
+
+    /// <summary>
+    /// The way the camera and voice take, as the statistics last told it, or <see langword="null"/>.
+    /// </summary>
+    private volatile string? _mediaPath;
+
+    /// <summary>
+    /// Gets the way the camera and voice take: the kind and protocol of the candidate of this side, then of the other
+    /// side (<c>host/udp ↔ srflx/udp</c>: directly; <c>relay/tcp</c>: through the relay of the host over TCP), or
+    /// <see langword="null"/> before the statistics told it.
+    /// </summary>
+    public string? MediaPath => _mediaPath;
 
     /// <summary>
     /// Gets the camera quality sent to the peer.
@@ -75,15 +97,22 @@ internal sealed partial class WebRtcPeer
     /// <summary>
     /// Reads the connection statistics and switches the camera stream when the connection changed.
     /// </summary>
+    /// <param name="sample">Receives the measurement, or <see langword="null"/> when nothing was measured.</param>
     /// <returns><see langword="true"/> when the stream changed.</returns>
-    public bool UpdateVideoQuality()
+    public bool UpdateVideoQuality(out MediaPathSample? sample)
     {
+        sample = null;
         if (!_verified || _disposed)
         {
             return false;
         }
 
         var (loss, roundTrip) = ReadNetworkStats();
+        if (loss is not null || roundTrip is not null)
+        {
+            sample = new MediaPathSample(Peer, loss, roundTrip is { } seconds ? TimeSpan.FromSeconds(seconds) : null);
+        }
+
         if (!_qualityPolicy.Update(loss, roundTrip))
         {
             return false;
@@ -162,6 +191,14 @@ internal sealed partial class WebRtcPeer
                 handle.Free();
             }
 
+            // Which way the media take decides much of their delay: TCP holds everything behind a lost packet.
+            if (collector.LocalCandidate is { } local && collector.RemoteCandidate is { } remote &&
+                $"{local} ↔ {remote}" is var path && path != _mediaPath)
+            {
+                _mediaPath = path;
+                _logger.LogInformation("Media path to {Peer}: {Path}", Peer.ToShortString(), path);
+            }
+
             return (collector.Loss, collector.RoundTrip);
         }
         finally
@@ -188,6 +225,23 @@ internal sealed partial class WebRtcPeer
 
         var structure = Gst.ValueGetStructure(value);
         var name = structure == 0 ? null : Marshal.PtrToStringUTF8(Gst.StructureGetName(structure));
+
+        // The statistics describe only the pair of candidates the connection uses.
+        if (name is LOCAL_CANDIDATE_TYPE or REMOTE_CANDIDATE_TYPE)
+        {
+            var candidate = $"{StringField(structure, "candidate-type")}/{StringField(structure, "relay-protocol") ?? StringField(structure, "protocol")}";
+            if (name == LOCAL_CANDIDATE_TYPE)
+            {
+                collector.LocalCandidate = candidate;
+            }
+            else
+            {
+                collector.RemoteCandidate = candidate;
+            }
+
+            return 1;
+        }
+
         if (name is null || !(name == REMOTE_INBOUND_TYPE || name.StartsWith(REMOTE_INBOUND_STATS, StringComparison.Ordinal)))
         {
             return 1;
@@ -207,10 +261,33 @@ internal sealed partial class WebRtcPeer
     }
 
     /// <summary>
+    /// Reads a text field of a statistics entry.
+    /// </summary>
+    /// <param name="structure">The entry.</param>
+    /// <param name="field">The field.</param>
+    /// <returns>The text, or <see langword="null"/> when the field is missing or empty.</returns>
+    private static string? StringField(nint structure, string field)
+    {
+        var text = Gst.StructureGetString(structure, field);
+
+        return text == 0 ? null : Marshal.PtrToStringUTF8(text) is { Length: > 0 } value ? value : null;
+    }
+
+    /// <summary>
     /// The values gathered from the statistics.
     /// </summary>
     private sealed class StatsCollector
     {
+        /// <summary>
+        /// Gets or sets the kind and protocol of the candidate this side uses (<c>host/udp</c>, <c>relay/tcp</c>, …).
+        /// </summary>
+        public string? LocalCandidate { get; set; }
+
+        /// <summary>
+        /// Gets or sets the kind and protocol of the candidate of the other side.
+        /// </summary>
+        public string? RemoteCandidate { get; set; }
+
         /// <summary>
         /// Gets or sets the worst loss.
         /// </summary>

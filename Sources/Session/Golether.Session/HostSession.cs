@@ -314,7 +314,11 @@ public sealed class HostSession : IAsyncDisposable
         _chunkServer = new ChunkServer(_media, loggerFactory.CreateLogger<ChunkServer>(), _gallery);
         _conference = conference is null
             ? null
-            : new ConferenceLink(conference, _localPeer, SendConferenceSignalAsync, loggerFactory.CreateLogger<ConferenceLink>());
+            : new ConferenceLink(conference, _localPeer, SendConferenceSignalAsync, loggerFactory.CreateLogger<ConferenceLink>(), _timeProvider);
+        if (_conference is not null)
+        {
+            _conference.PathMeasured += OnMediaPathMeasured;
+        }
     }
 
     /// <summary>
@@ -1161,6 +1165,7 @@ public sealed class HostSession : IAsyncDisposable
         {
             SupportsGallery = hello.Gallery,
             Pacer = new TransferPacer(_timeProvider),
+            UsageTaken = _timeProvider.GetTimestamp(),
         };
         if (!TryTakePlace(connection, out var previous))
         {
@@ -1471,7 +1476,8 @@ public sealed class HostSession : IAsyncDisposable
 
                 // The participant measures how much its line takes beside the voices; the pieces go out at that rate
                 // in small parts instead of bursts. An earlier version reports nothing and gets the speed of the line.
-                connection.Pacer.Rate = connection.Status.TransferRate;
+                // The cameras may hold the file back further (OnMediaPathMeasured).
+                connection.Pacer.Rate = connection.MediaCap.Apply(connection.Status.TransferRate);
                 break;
 
             default:
@@ -1518,6 +1524,48 @@ public sealed class HostSession : IAsyncDisposable
         => _participants.TryGetValue(signal.PeerId, out var target)
             ? TrySendAsync(target, new ConferenceSignalMessage(_localPeer, signal.Kind, signal.Payload))
             : Task.CompletedTask;
+
+    /// <summary>
+    /// Lets the file sent to a participant make room when the connection of the cameras and voices with it suffers.
+    /// The round trips the participant paces the file by travel another connection and may not see the queue the
+    /// cameras wait in (in the relay of the host above all), so the cameras tell it themselves.
+    /// </summary>
+    /// <param name="peer">The participant.</param>
+    /// <param name="strained">Whether the connection suffers.</param>
+    private void OnMediaPathMeasured(PeerId peer, bool strained)
+    {
+        if (!_participants.TryGetValue(peer, out var connection))
+        {
+            return;
+        }
+
+        var now = _timeProvider.GetTimestamp();
+        var (bytes, _) = connection.Pacer.TakeUsage();
+        var elapsed = _timeProvider.GetElapsedTime(connection.UsageTaken, now);
+        connection.UsageTaken = now;
+        var moving = elapsed > TimeSpan.Zero ? (long)(bytes / elapsed.TotalSeconds) : 0;
+        var before = connection.MediaCap.Limit;
+        var governing = connection.Status?.TransferRate;
+        if (!connection.MediaCap.Update(strained, moving, governing))
+        {
+            return;
+        }
+
+        connection.Pacer.Rate = connection.MediaCap.Apply(governing);
+        var limit = connection.MediaCap.Limit;
+        if (before is null)
+        {
+            _logger.LogInformation("The file to {Peer} makes room for the cameras: at most {Rate} KiB/s", peer.ToShortString(), limit / 1024);
+        }
+        else if (limit is null)
+        {
+            _logger.LogInformation("The file to {Peer} is no longer held back by the cameras", peer.ToShortString());
+        }
+        else
+        {
+            _logger.LogDebug("The file to {Peer}: at most {Rate} KiB/s for the cameras", peer.ToShortString(), limit / 1024);
+        }
+    }
 
     /// <summary>
     /// Connects the cameras of the admitted participants; the connecting runs aside.
@@ -2110,6 +2158,16 @@ public sealed class HostSession : IAsyncDisposable
         /// Gets the pacer of the pieces of the file sent to the participant, at the rate the participant reports.
         /// </summary>
         public required TransferPacer Pacer { get; init; }
+
+        /// <summary>
+        /// Gets the limit the cameras and voices of the participant put on the file sent to it.
+        /// </summary>
+        public TransferCap MediaCap { get; } = new();
+
+        /// <summary>
+        /// Gets or sets when the use of <see cref="Pacer"/> was last taken (a timestamp of the session time).
+        /// </summary>
+        public long UsageTaken { get; set; }
 
         /// <summary>
         /// Gets the chat limit of the participant.

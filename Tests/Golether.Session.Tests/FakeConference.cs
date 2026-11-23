@@ -182,6 +182,24 @@ internal sealed class FakeConference : IConferenceMedia
         remove { }
     }
 
+    /// <inheritdoc />
+    public event EventHandler<MediaPathSample>? MediaPathMeasured;
+
+    /// <inheritdoc />
+    public event EventHandler<MediaLinkChange>? MediaLinkChanged;
+
+    /// <summary>
+    /// Reports a measurement of a connection as if the backend made it.
+    /// </summary>
+    /// <param name="sample">The measurement.</param>
+    public void Measure(MediaPathSample sample) => MediaPathMeasured?.Invoke(this, sample);
+
+    /// <summary>
+    /// Reports that a connection broke or came up as if the backend saw it.
+    /// </summary>
+    /// <param name="change">The change.</param>
+    public void ChangeLink(MediaLinkChange change) => MediaLinkChanged?.Invoke(this, change);
+
     /// <summary>
     /// Gets the relay set by the session.
     /// </summary>

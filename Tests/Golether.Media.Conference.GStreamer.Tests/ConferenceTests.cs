@@ -166,6 +166,9 @@ public sealed class ConferenceTests
         Assert.NotNull(stats.RoundTrip);
         Assert.InRange(stats.RoundTrip.Value, 0, 0.2);
         Assert.InRange(stats.Loss ?? 0, 0, 0.01);
+
+        // On loopback the media go directly over UDP; the way is told for the log.
+        Assert.Equal("host/udp ↔ host/udp", a.MediaPathOf(hank));
         a.UpdateVideoQuality();
         Assert.Equal((null, null), a.ReadNetworkStats(PeerId.Parse(new string('6', 64))));
         await a.DisconnectAsync(hank);

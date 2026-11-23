@@ -99,6 +99,7 @@ public sealed class ParticipantReconnector
             }
 
             _client.Report(Texts.Format("Session.Reconnect.Trying", attempt, ATTEMPTS));
+            _logger.LogInformation("Reconnect attempt {Attempt} of {Limit}", attempt, ATTEMPTS);
 
             // The ended session shares the player and the cameras with the new one. It is released before the new
             // one starts: released afterwards, its shutdown would stop the film and the cameras the new session has
@@ -139,12 +140,14 @@ public sealed class ParticipantReconnector
             }
 
             _client.Report(Texts.Get("Session.Reconnect.Restored"));
+            _logger.LogInformation("Back in the session after reconnect attempt {Attempt}", attempt);
             return true;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
 
         _client.Report(Texts.Get("Session.Reconnect.Failed"));
+        _logger.LogWarning("The session could not be restored");
         return false;
     }
 

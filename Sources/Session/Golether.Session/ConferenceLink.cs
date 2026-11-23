@@ -65,6 +65,11 @@ public sealed class ConferenceLink : IAsyncDisposable
     private readonly HashSet<PeerId> _connected = [];
 
     /// <summary>
+    /// Tells whether the connection of the cameras and voices with a participant suffers.
+    /// </summary>
+    private readonly MediaPathMonitor _paths;
+
+    /// <summary>
     /// Whether the link was started.
     /// </summary>
     private volatile bool _started;
@@ -76,13 +81,21 @@ public sealed class ConferenceLink : IAsyncDisposable
     /// <param name="self">This device.</param>
     /// <param name="send">Sends a signal to the participant named in it.</param>
     /// <param name="logger">The logger.</param>
-    public ConferenceLink(IConferenceMedia media, PeerId self, Func<ConferenceSignal, Task> send, ILogger logger)
+    /// <param name="timeProvider">The source of time, the system one by default.</param>
+    public ConferenceLink(IConferenceMedia media, PeerId self, Func<ConferenceSignal, Task> send, ILogger logger, TimeProvider? timeProvider = null)
     {
         _media = media ?? throw new ArgumentNullException(nameof(media));
         _self = self;
         _send = send ?? throw new ArgumentNullException(nameof(send));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _paths = new MediaPathMonitor(timeProvider);
     }
+
+    /// <summary>
+    /// Raised after each measurement of the connection of the cameras and voices with a participant, with whether it
+    /// suffers, so the file can make room. May be raised on any thread.
+    /// </summary>
+    public event Action<PeerId, bool>? PathMeasured;
 
     /// <summary>
     /// Gets a value indicating whether cameras and voices work.
@@ -170,6 +183,8 @@ public sealed class ConferenceLink : IAsyncDisposable
 
         _started = true;
         _media.SignalReady += OnSignalReady;
+        _media.MediaPathMeasured += OnPathMeasured;
+        _media.MediaLinkChanged += OnLinkChanged;
         _worker = Task.Run(WorkAsync);
         Enqueue(() => _media.StartCaptureAsync(null, null, CancellationToken.None), "starting capture");
     }
@@ -218,6 +233,8 @@ public sealed class ConferenceLink : IAsyncDisposable
 
         _started = false;
         _media.SignalReady -= OnSignalReady;
+        _media.MediaPathMeasured -= OnPathMeasured;
+        _media.MediaLinkChanged -= OnLinkChanged;
         _work.Writer.TryComplete();
         await Task.WhenAny(_worker, Task.Delay(_stopPatience)).ConfigureAwait(false);
         await RunAsync(_media.StopAsync, "stopping").ConfigureAwait(false);
@@ -284,6 +301,29 @@ public sealed class ConferenceLink : IAsyncDisposable
     /// <param name="signal">The signal.</param>
     private void OnSignalReady(object? sender, ConferenceSignal signal)
         => _ = RunAsync(() => _send(signal), "sending a signal");
+
+    /// <summary>
+    /// Judges a measurement of the connection with a participant and tells the session.
+    /// </summary>
+    /// <param name="sender">The backend.</param>
+    /// <param name="sample">The measurement.</param>
+    private void OnPathMeasured(object? sender, MediaPathSample sample)
+    {
+        if (!_started || sample.Peer == _self || sample.Peer.IsEmpty)
+        {
+            return;
+        }
+
+        var strained = _paths.IsStrained(sample);
+        PathMeasured?.Invoke(sample.Peer, strained);
+    }
+
+    /// <summary>
+    /// Forgets the usual round trip of a connection that broke or came up: the new one may take another way.
+    /// </summary>
+    /// <param name="sender">The backend.</param>
+    /// <param name="change">The change.</param>
+    private void OnLinkChanged(object? sender, MediaLinkChange change) => _paths.Forget(change.Peer);
 
     /// <summary>
     /// Runs an operation and logs failures; cameras must never break the session.

@@ -249,6 +249,14 @@ Der Zustand der Sitzung (`PlaybackState`): „Im Moment `ReferenceTime` nach der
   die Warteschlange auf der Leitung unter 80 ms. Der Teilnehmer meldet die Rate in seinem Status, und der Gastgeber
   schreibt ihm die Stücke in Teilen von 16 KiB mit dieser Rate, sodass sie den Computer gleichmäßig verlassen statt in
   Schüben von 256 KiB.
+- **Das letzte Wort haben die Kameras.** Ihre Verbindung kann einen anderen Weg nehmen als die Datei (über das Relay des
+  Gastgebers, in einer eigenen TCP-Verbindung) und in einer Warteschlange stehen, die die Uhrproben nicht sehen. Deshalb
+  bewertet `MediaPathMonitor` jede ihrer Messungen (alle 2 s): 5 % Verluste, eine Umlaufzeit 150 ms über der üblichen
+  oder überhaupt 0,5 s bedeuten, dass sie leidet. Dann wird die Datei auf die Hälfte der Rate begrenzt, mit der sie
+  tatsächlich lief (`TransferCap`); die Grenze wächst mit jeder guten Messung um ein Zehntel und fällt weg, sobald sie
+  die Datei nicht mehr bremst. Beide Seiten tun das: der Teilnehmer für das, was er lädt und weitergibt, der Gastgeber
+  für das, was er diesem Teilnehmer sendet. Die übliche Umlaufzeit wird vergessen, wenn die Verbindung neu aufgebaut
+  wird, denn die neue kann einen anderen Weg nehmen.
 
 ## Sicherheit
 
@@ -612,6 +620,9 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   der anderen die Referenz: Core Audio lässt eine Anwendung die Ausgabe ohne virtuelles Gerät nicht aufnehmen. Ein
   Telefon unterdrückt das Echo selbst (der Sprachmodus des Mikrofons). Schlägt die Aufnahme der Ausgabe immer wieder
   fehl (dreimal in Folge), sind wieder nur die Stimmen die Referenz.
+- Eine Stimme wird im Tempo ihres Eintreffens abgespielt; nach einem Stocken des Netzes blieben die verspäteten Pakete,
+  die auf einmal kommen, vor dem Mischer liegen, und die Stimme hinkte den Lippen bis zum Ende der Sitzung hinterher.
+  Jeder Eingang des Mischers hält höchstens 100 ms und lässt den ältesten Ton darüber hinaus fallen.
 - Das Ausschalten der Geräte eines Teilnehmers führt das Programm des Teilnehmers aus; ein veränderter Client kann es
   ignorieren.
 - Wer spricht, bestimmt jeder Teilnehmer selbst aus dem Pegel (`VoiceActivityDetector`: −42 dBFS, 60 ms bis zum Beginn,

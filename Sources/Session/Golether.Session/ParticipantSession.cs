@@ -82,6 +82,33 @@ public sealed class ParticipantSession : IAsyncDisposable
     private readonly TransferPacer _uploads;
 
     /// <summary>
+    /// The limit the cameras and voices put on the file when their connection suffers.
+    /// </summary>
+    private readonly TransferCap _mediaCap = new();
+
+    /// <summary>
+    /// Guards the measurements of <see cref="_mediaCap"/>.
+    /// </summary>
+    private readonly Lock _mediaCapGate = new();
+
+    /// <summary>
+    /// The bytes of the file moved since the last update of <see cref="_mediaCap"/>.
+    /// </summary>
+    private long _movedBytes;
+
+    /// <summary>
+    /// When <see cref="_mediaCap"/> was last updated (a timestamp of the session time). Guarded by
+    /// <see cref="_mediaCapGate"/>.
+    /// </summary>
+    private long _mediaCapUpdated;
+
+    /// <summary>
+    /// Whether the connection with some participant suffered since the last update of <see cref="_mediaCap"/>
+    /// (1 or 0).
+    /// </summary>
+    private int _pathStrained;
+
+    /// <summary>
     /// The session clock.
     /// </summary>
     private readonly ParticipantSessionClock _clock;
@@ -160,6 +187,12 @@ public sealed class ParticipantSession : IAsyncDisposable
     /// these seconds; the direct attempts keep running after them, so a slow one still wins when it gets through.
     /// </summary>
     private static readonly TimeSpan _rendezvousHeadStart = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// The shortest time between two updates of the limit the cameras put on the file: the cameras measure every
+    /// participant at once every two seconds.
+    /// </summary>
+    private static readonly TimeSpan _mediaCapInterval = TimeSpan.FromSeconds(1.5);
 
     /// <summary>
     /// Guards the mutable view fields.
@@ -387,12 +420,17 @@ public sealed class ParticipantSession : IAsyncDisposable
         _transferRate = new TransferRateController(timeProvider);
         _downloads = new TransferPacer(timeProvider) { Rate = _transferRate.Rate };
         _uploads = new TransferPacer(timeProvider) { Rate = _transferRate.Rate };
+        _mediaCapUpdated = timeProvider.GetTimestamp();
         _clock = new ParticipantSessionClock(clock, _estimator);
         _follower = new PlaybackFollower(player, _clock, new DriftCorrector(options.DriftCorrection), _loggerFactory.CreateLogger<PlaybackFollower>());
         _conferenceMedia = conference;
         _conference = conference is null
             ? null
-            : new ConferenceLink(conference, _localPeer, SendConferenceSignalAsync, _loggerFactory.CreateLogger<ConferenceLink>());
+            : new ConferenceLink(conference, _localPeer, SendConferenceSignalAsync, _loggerFactory.CreateLogger<ConferenceLink>(), timeProvider);
+        if (_conference is not null)
+        {
+            _conference.PathMeasured += OnMediaPathMeasured;
+        }
     }
 
     /// <summary>
@@ -1304,6 +1342,10 @@ public sealed class ParticipantSession : IAsyncDisposable
 
             if (_disposed == 0)
             {
+                // A connection the host closed without a word (it took this device for silent) ends here too: the log
+                // must tell when the session ended, whatever the way.
+                _logger.LogInformation("The session with the host ended: {Reason}", reason);
+
                 // The reason is in place before anybody is told that the session ended.
                 EndReason = reason;
                 SetState(SessionState.Ended);
@@ -1726,7 +1768,7 @@ public sealed class ParticipantSession : IAsyncDisposable
             BytesFromPeers = _swarm?.BytesFromPeers ?? 0,
             BytesToPeers = _sharing?.Exchange.BytesSent ?? 0,
             GalleryView = galleryView,
-            TransferRate = _transferRate.Rate,
+            TransferRate = _mediaCap.Apply(_transferRate.Rate),
         };
     }
 
@@ -1746,16 +1788,81 @@ public sealed class ParticipantSession : IAsyncDisposable
             return;
         }
 
-        var (_, downloadsLimited) = _downloads.TakeUsage();
-        var (_, uploadsLimited) = _uploads.TakeUsage();
-        if (_transferRate.Update(TimeSpan.FromMicroseconds(roundTrip), downloadsLimited || uploadsLimited))
+        var (downloaded, downloadsLimited) = _downloads.TakeUsage();
+        var (uploaded, uploadsLimited) = _uploads.TakeUsage();
+        Interlocked.Add(ref _movedBytes, downloaded + uploaded);
+
+        // While the cameras hold the file back, waiting says nothing about this rate: it would grow without a limit
+        // and let the file burst out once they let go.
+        var cap = _mediaCap.Limit;
+        var limited = (downloadsLimited || uploadsLimited) && (cap is null || cap >= _transferRate.Rate);
+        if (_transferRate.Update(TimeSpan.FromMicroseconds(roundTrip), limited))
         {
-            _downloads.Rate = _transferRate.Rate;
-            _uploads.Rate = _transferRate.Rate;
+            ApplyTransferRate();
             _logger.LogDebug(
                 "File rate {Rate} KiB/s (queue {Queue:0} ms)",
                 _transferRate.Rate / 1024,
                 _transferRate.QueueDelay?.TotalMilliseconds ?? 0);
+        }
+    }
+
+    /// <summary>
+    /// Sets the pacers to the rate of the line, or lower when the cameras hold the file back.
+    /// </summary>
+    private void ApplyTransferRate()
+    {
+        var rate = _mediaCap.Apply(_transferRate.Rate) ?? _transferRate.Rate;
+        _downloads.Rate = rate;
+        _uploads.Rate = rate;
+    }
+
+    /// <summary>
+    /// Lets the file make room when the connection of the cameras and voices with some participant suffers. The clock
+    /// probes travel another connection and may not see the queue the cameras wait in (in the relay of the host above
+    /// all), so the cameras tell it themselves. The measurements of all participants come together, so the limit is
+    /// updated once for them, not once for each.
+    /// </summary>
+    /// <param name="peer">The participant.</param>
+    /// <param name="strained">Whether the connection suffers.</param>
+    private void OnMediaPathMeasured(PeerId peer, bool strained)
+    {
+        if (strained)
+        {
+            Interlocked.Exchange(ref _pathStrained, 1);
+        }
+
+        lock (_mediaCapGate)
+        {
+            var now = _timeProvider.GetTimestamp();
+            var elapsed = _timeProvider.GetElapsedTime(_mediaCapUpdated, now);
+            if (elapsed < _mediaCapInterval)
+            {
+                return;
+            }
+
+            _mediaCapUpdated = now;
+            var moving = (long)(Interlocked.Exchange(ref _movedBytes, 0) / elapsed.TotalSeconds);
+            var suffered = Interlocked.Exchange(ref _pathStrained, 0) == 1;
+            var before = _mediaCap.Limit;
+            if (!_mediaCap.Update(suffered, moving, _transferRate.Rate))
+            {
+                return;
+            }
+
+            ApplyTransferRate();
+            var limit = _mediaCap.Limit;
+            if (before is null)
+            {
+                _logger.LogInformation("The file makes room for the cameras: at most {Rate} KiB/s", limit / 1024);
+            }
+            else if (limit is null)
+            {
+                _logger.LogInformation("The file is no longer held back by the cameras");
+            }
+            else
+            {
+                _logger.LogDebug("The file: at most {Rate} KiB/s for the cameras", limit / 1024);
+            }
         }
     }
 

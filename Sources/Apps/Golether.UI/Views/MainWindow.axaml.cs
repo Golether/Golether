@@ -836,9 +836,10 @@ public sealed partial class MainWindow : Window
 
         if (!ReferenceEquals(target, _dropTile))
         {
-            _dropTile?.Classes.Remove("dropTarget");
+            // The mark goes on the box around the tile as well: the frame drawn over the tile is its neighbour there.
+            (_dropTile?.Parent as Control)?.Classes.Remove("dropTarget");
             _dropTile = target;
-            _dropTile?.Classes.Add("dropTarget");
+            (_dropTile?.Parent as Control)?.Classes.Add("dropTarget");
         }
     }
 
@@ -870,7 +871,7 @@ public sealed partial class MainWindow : Window
     private void EndTileDrag()
     {
         (_pressedTile?.Tile.Parent as Control)?.Classes.Remove("dragged");
-        _dropTile?.Classes.Remove("dropTarget");
+        (_dropTile?.Parent as Control)?.Classes.Remove("dropTarget");
         _pressedTile = null;
         _dropTile = null;
         if (_draggingTile)

@@ -240,6 +240,13 @@ O estado da sessão (`PlaybackState`): “no momento `ReferenceTime` segundo o r
   pelo `TransferRateController` a partir dos tempos de ida e volta das sondas do relógio (a cada 0,5 s), mantendo a fila
   da linha abaixo de 80 ms. O participante indica a velocidade no seu estado, e o anfitrião escreve-lhe as partes em
   pedaços de 16 KiB a essa velocidade, para que saiam do computador de forma regular e não em rajadas de 256 KiB.
+- **A última palavra é das câmaras.** A ligação delas pode seguir outro caminho que o ficheiro (pelo relé do anfitrião,
+  numa ligação TCP própria) e esperar numa fila que as sondas do relógio não veem. Por isso o `MediaPathMonitor` avalia
+  cada medição dela (a cada 2 s): 5 % de perdas, um tempo de ida e volta 150 ms acima do habitual ou de 0,5 s de todo
+  significam que ela sofre. Então o ficheiro fica limitado a metade da velocidade a que realmente seguia
+  (`TransferCap`); o limite cresce um décimo a cada medição boa e desaparece quando deixa de travar o ficheiro. Ambos os
+  lados o fazem: o participante para o que descarrega e partilha, o anfitrião para o que envia a esse participante. O
+  tempo habitual é esquecido quando a ligação volta a estabelecer-se, porque a nova pode seguir outro caminho.
 
 ## Segurança
 
@@ -585,6 +592,9 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   aí, por isso a referência contém ambos. No macOS a referência são só as vozes dos outros: o Core Audio não deixa uma
   aplicação gravar a saída sem um dispositivo virtual. Um telemóvel cancela o eco por si (o modo de voz do microfone).
   Se a captura da saída continuar a falhar (três vezes seguidas), as vozes voltam a ser a única referência.
+- Uma voz é reproduzida ao ritmo a que chega, por isso depois de um bloqueio da rede os pacotes atrasados que chegam de
+  uma vez ficariam à frente do misturador e a voz andaria atrás dos lábios até ao fim da sessão. Cada entrada do
+  misturador guarda no máximo 100 ms e larga o som mais antigo para além disso.
 - Desligar os dispositivos de um participante é executado pelo programa do participante; um cliente modificado pode
   ignorá-lo.
 - Quem está a falar é determinado por cada participante a partir do nível de som (`VoiceActivityDetector`: −42 dBFS,

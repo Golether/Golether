@@ -247,6 +247,14 @@ El estado de la sesión (`PlaybackState`): «en el momento `ReferenceTime` segú
   s) y mantiene la cola de la línea por debajo de 80 ms. El participante comunica la velocidad en su estado, y el
   anfitrión le escribe las piezas en partes de 16 KiB a esa velocidad, de modo que salen del ordenador de forma regular
   y no en ráfagas de 256 KiB.
+- **La última palabra la tienen las cámaras.** Su conexión puede ir por otro camino que el archivo (por el relé del
+  anfitrión, en una conexión TCP propia) y esperar en una cola que las sondas del reloj no ven. Por eso
+  `MediaPathMonitor` juzga cada medición suya (cada 2 s): un 5 % de pérdidas, un tiempo de ida y vuelta 150 ms por
+  encima del habitual o de 0,5 s en absoluto significan que sufre. Entonces el archivo se limita a la mitad de la
+  velocidad a la que de verdad iba (`TransferCap`); el límite crece una décima con cada medición buena y desaparece
+  cuando ya no frena el archivo. Lo hacen ambos lados: el participante para lo que descarga y comparte, el anfitrión
+  para lo que envía a ese participante. El tiempo habitual se olvida cuando la conexión se levanta de nuevo, porque la
+  nueva puede ir por otro camino.
 
 ## Seguridad
 
@@ -603,6 +611,9 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   son solo las voces de los demás: Core Audio no deja que una aplicación grabe la salida sin un dispositivo virtual. Un
   teléfono cancela el eco por sí mismo (el modo de voz del micrófono). Si la captura de la salida sigue fallando (tres
   veces seguidas), las voces vuelven a ser la única referencia.
+- Una voz se reproduce al ritmo al que llega, así que tras un atasco de la red los paquetes tardíos que llegan de golpe
+  se quedarían delante del mezclador y la voz iría por detrás de los labios el resto de la sesión. Cada entrada del
+  mezclador guarda como mucho 100 ms y suelta el sonido más antiguo que pase de eso.
 - Apagar los dispositivos de un participante lo ejecuta el programa del participante; un cliente modificado puede
   ignorarlo.
 - Quién habla lo determina cada participante por sí mismo a partir del nivel de sonido (`VoiceActivityDetector`:

@@ -76,7 +76,9 @@ internal static class PipelineDescriptions
     }
 
     /// <summary>
-    /// Builds the playback description with one mixer input per remote peer.
+    /// Builds the playback description with one mixer input per remote peer. A voice is played at the pace it arrives,
+    /// so whatever piles up in front of the mixer after a stall of the network (a burst of late packets) would stay
+    /// there for good: an input keeps at most 100 ms and lets go of the oldest sound beyond that.
     /// </summary>
     /// <param name="sources">The elements of the platform.</param>
     /// <param name="remotePeers">The number of mixer inputs.</param>
@@ -87,7 +89,8 @@ internal static class PipelineDescriptions
     {
         var slots = string.Concat(Enumerable.Range(0, remotePeers).Select(i =>
             $" appsrc name=slot{i} is-live=true do-timestamp=true format=time " +
-            "caps=\"audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved\" ! queue ! mix."));
+            "caps=\"audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved\" ! " +
+            "queue max-size-buffers=0 max-size-bytes=0 max-size-time=100000000 leaky=downstream ! mix."));
 
         var probe = echoProbe ? $"webrtcechoprobe name={ECHO_PROBE} ! audioconvert ! audioresample ! " : string.Empty;
 

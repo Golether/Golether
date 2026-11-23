@@ -174,6 +174,22 @@ public interface IConferenceMedia : IAsyncDisposable
     }
 
     /// <summary>
+    /// Raised every time the connection of a participant is measured (every few seconds while it is up), so the file
+    /// can yield to the cameras and voices when their connection suffers. May be raised on any thread. A backend that
+    /// cannot measure never raises it.
+    /// </summary>
+    event EventHandler<MediaPathSample>? MediaPathMeasured
+    {
+        add
+        {
+        }
+
+        remove
+        {
+        }
+    }
+
+    /// <summary>
     /// Starts media with a peer.
     /// </summary>
     /// <param name="peer">The peer.</param>

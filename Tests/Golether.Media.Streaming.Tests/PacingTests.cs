@@ -173,9 +173,9 @@ public sealed class PacingTests
         controller.Update(_line, limited: false);
         var slower = TimeSpan.FromMilliseconds(300);
 
-        for (var i = 0; i <= TransferRateController.BASE_PERIODS; i++)
+        for (var i = 0; i <= QueueDelayEstimator.BASE_PERIODS; i++)
         {
-            time.Advance(TransferRateController.BasePeriod);
+            time.Advance(QueueDelayEstimator.BasePeriod);
             controller.Update(slower, limited: false);
         }
 

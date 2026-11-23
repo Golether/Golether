@@ -273,7 +273,8 @@ public sealed class PipelineDescriptionsTests
     private static string Slots()
     {
         const string SLOT = " is-live=true do-timestamp=true format=time " +
-                            "caps=\"audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved\" ! queue ! mix.";
+                            "caps=\"audio/x-raw,format=S16LE,rate=48000,channels=1,layout=interleaved\" ! " +
+                            "queue max-size-buffers=0 max-size-bytes=0 max-size-time=100000000 leaky=downstream ! mix.";
 
         return string.Concat(Enumerable.Range(0, GStreamerConferenceMedia.MAX_REMOTE_PEERS).Select(i => $" appsrc name=slot{i}{SLOT}"));
     }

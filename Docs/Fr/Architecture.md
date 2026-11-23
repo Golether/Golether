@@ -247,6 +247,14 @@ L'état de la séance (`PlaybackState`) : « à l'instant `ReferenceTime` selon 
   est fixé par `TransferRateController` d'après les allers-retours des sondes d'horloge (toutes les 0,5 s), qui garde la
   file de la ligne sous 80 ms. Le participant indique le débit dans son statut, et l'hôte lui écrit les morceaux par
   parties de 16 Kio à ce débit, si bien qu'ils quittent l'ordinateur régulièrement et non par rafales de 256 Kio.
+- **Le dernier mot revient aux caméras.** Leur connexion peut prendre un autre chemin que le fichier (par le relais de
+  l'hôte, dans une connexion TCP à elle) et attendre dans une file que les sondes d'horloge ne voient pas. C'est
+  pourquoi `MediaPathMonitor` juge chacune de ses mesures (toutes les 2 s) : 5 % de pertes, un aller-retour 150 ms
+  au-dessus de l'habituel ou de 0,5 s tout court signifient qu'elle souffre. Le fichier est alors limité à la moitié du
+  débit auquel il passait réellement (`TransferCap`) ; la limite remonte d'un dixième à chaque bonne mesure et disparaît
+  quand elle ne freine plus le fichier. Les deux côtés le font : le participant pour ce qu'il télécharge et partage,
+  l'hôte pour ce qu'il envoie à ce participant. L'aller-retour habituel est oublié quand la connexion se rétablit, car
+  la nouvelle peut prendre un autre chemin.
 
 ## Sécurité
 
@@ -611,6 +619,9 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   voix des autres servent de référence : Core Audio ne laisse pas une application enregistrer la sortie sans
   périphérique virtuel. Un téléphone annule l'écho lui-même (le mode voix du micro). Si la capture de la sortie échoue
   sans cesse (trois fois de suite), les voix redeviennent la seule référence.
+- Une voix est jouée au rythme où elle arrive : après un blocage du réseau, les paquets en retard qui arrivent d'un coup
+  resteraient devant le mélangeur et la voix traînerait derrière les lèvres jusqu'à la fin de la session. Chaque entrée
+  du mélangeur garde au plus 100 ms et lâche le son le plus ancien au-delà.
 - La coupure des appareils d'un participant est exécutée par le programme du participant ; un client modifié peut
   l'ignorer.
 - Qui parle, chaque participant le détermine lui-même d'après le niveau sonore (`VoiceActivityDetector` : −42 dBFS,

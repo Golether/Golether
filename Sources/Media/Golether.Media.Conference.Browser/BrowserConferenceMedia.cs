@@ -180,6 +180,9 @@ public sealed class BrowserConferenceMedia : IConferenceMedia
     public event EventHandler<VideoQualityChange>? VideoQualityChanged;
 
     /// <inheritdoc />
+    public event EventHandler<MediaPathSample>? MediaPathMeasured;
+
+    /// <inheritdoc />
     public event EventHandler? MuteChanged;
 
     /// <inheritdoc />
@@ -545,6 +548,9 @@ public sealed class BrowserConferenceMedia : IConferenceMedia
     public void OnStats(PeerId peer, PeerTraffic traffic)
     {
         VideoQuality? changed = null;
+        MediaPathSample? sample = null;
+        var loss = Finite(traffic.FractionLost);
+        var roundTrip = Finite(traffic.RoundTrip);
         lock (_gate)
         {
             if (!_peers.TryGetValue(peer, out var known))
@@ -553,10 +559,20 @@ public sealed class BrowserConferenceMedia : IConferenceMedia
             }
 
             known.Traffic = traffic;
-            if (known.Connected && known.Quality.Update(Finite(traffic.FractionLost), Finite(traffic.RoundTrip)))
+            if (known.Connected && (loss is not null || roundTrip is not null))
+            {
+                sample = new MediaPathSample(peer, loss, roundTrip is { } seconds ? TimeSpan.FromSeconds(seconds) : null);
+            }
+
+            if (known.Connected && known.Quality.Update(loss, roundTrip))
             {
                 changed = known.Quality.Quality;
             }
+        }
+
+        if (sample is not null)
+        {
+            MediaPathMeasured?.Invoke(this, sample);
         }
 
         if (changed is { } quality)

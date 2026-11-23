@@ -237,6 +237,13 @@ and the rate `Rate`". Every node computes the needed position itself: `Position 
   its rate from the round trips of the clock probes (every 0.5 s) and keeps the queue on the line below 80 ms. The
   participant reports the rate in its status, and the host writes the pieces to it in parts of 16 KiB at that rate, so
   they leave the computer evenly instead of in bursts of 256 KiB.
+- **The cameras have the last word.** Their connection may take another way than the file (through the relay of the
+  host, in a TCP connection of its own) and wait in a queue the clock probes do not see. So every measurement of it
+  (every 2 s) is judged by `MediaPathMonitor`: 5 % losses, a round trip 150 ms above the usual one or 0.5 s at all mean
+  it suffers. Then the file is held to half the rate it really moved at (`TransferCap`); the limit grows back by a tenth
+  with each sound measurement and goes away once it no longer holds the file back. Both sides do it: the participant for
+  what it downloads and shares, the host for what it sends to that participant. The usual round trip is forgotten when
+  the connection comes up anew, because the new one may take another way.
 
 ## Security
 
@@ -580,6 +587,9 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   application record the output without a virtual device. A phone cancels the echo itself (the voice preset of the
   microphone). When the capture of the output keeps failing (three times in a row), the voices are the only reference
   again.
+- A voice is played at the pace it arrives, so after a stall of the network the late packets that come all at once would
+  stay in front of the mixer and the voice would lag behind the lips for the rest of the session. Each input of the
+  mixer keeps at most 100 ms and lets go of the oldest sound beyond that.
 - Switching a participant's devices off is carried out by the participant's program; a modified client can ignore it.
 - Who is speaking is determined by each participant themselves from the sound level (`VoiceActivityDetector`:
   −42 dBFS, 60 ms to start, 450 ms hold): their own voice from a separate branch of the microphone pipeline, the

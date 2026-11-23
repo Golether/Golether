@@ -1108,6 +1108,11 @@
                       </Border>
                       <!-- Dims the tile while it is dragged to another place. -->
                       <Border Classes="dragVeil" IsHitTestVisible="False" />
+                      <!--
+                        The frame of the tile a dragged one would swap with. It is drawn over the tile: the picture inside
+                        has square corners and would cover the rounded corners of a frame of the tile itself.
+                      -->
+                      <Border Classes="dropFrame" IsHitTestVisible="False" />
                       <!-- Green frame while the participant speaks; drawn over the tile so its layout does not move. -->
                       <Border Classes="speakingFrame" IsVisible="{Binding IsSpeaking}" IsHitTestVisible="False"
                               AutomationProperties.Name="{loc:Loc Main.Participant.Speaking}" />

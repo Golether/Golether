@@ -164,6 +164,7 @@ public sealed class ConferenceHost : IConferenceMedia, Golether.Client.ViewModel
         media.CameraFailed += (_, _) => CameraFailed?.Invoke(this, EventArgs.Empty);
         media.PlaybackFailed += (_, _) => PlaybackFailed?.Invoke(this, EventArgs.Empty);
         media.MediaLinkChanged += (_, change) => MediaLinkChanged?.Invoke(this, change);
+        media.MediaPathMeasured += (_, sample) => MediaPathMeasured?.Invoke(this, sample);
         media.SetMuted(_microphoneMuted, _cameraOff);
         media.SetRelay(_relay);
         media.SetStunServer(_stunServer);
@@ -222,6 +223,9 @@ public sealed class ConferenceHost : IConferenceMedia, Golether.Client.ViewModel
 
     /// <inheritdoc />
     public event EventHandler<MediaLinkChange>? MediaLinkChanged;
+
+    /// <inheritdoc />
+    public event EventHandler<MediaPathSample>? MediaPathMeasured;
 
     /// <inheritdoc />
     public Task ConnectAsync(PeerId peer, bool isOfferer, CancellationToken cancellationToken) => _current.ConnectAsync(peer, isOfferer, cancellationToken);
