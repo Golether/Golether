@@ -11,8 +11,14 @@ namespace Golether.Transports.Relay;
 /// host that the session opens by its own route.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Only programs of this device can connect, and the tunnel adds no rights: what arrives at the host still needs
 /// the credentials of the relay.
+/// </para>
+/// <para>
+/// What goes to the host is read as TURN frames at once and waits in a <see cref="RelaySendQueue"/>, which drops the
+/// datagrams that waited too long: on a slow route the voice arrives with gaps the decoder covers, not seconds late.
+/// </para>
 /// </remarks>
 public sealed class RelayTunnel : IAsyncDisposable
 {
@@ -25,6 +31,11 @@ public sealed class RelayTunnel : IAsyncDisposable
     /// Opens a stream to the relay of the host.
     /// </summary>
     private readonly Func<CancellationToken, Task<Stream>> _open;
+
+    /// <summary>
+    /// The clock the waits of the datagrams are measured with.
+    /// </summary>
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// The logger.
@@ -55,10 +66,12 @@ public sealed class RelayTunnel : IAsyncDisposable
     /// Initializes a new instance of the <see cref="RelayTunnel"/> class.
     /// </summary>
     /// <param name="open">Opens a stream to the relay of the host; the tunnel owns the stream.</param>
+    /// <param name="timeProvider">The clock, or <see langword="null"/> for the system clock.</param>
     /// <param name="logger">The logger.</param>
-    public RelayTunnel(Func<CancellationToken, Task<Stream>> open, ILogger<RelayTunnel>? logger = null)
+    public RelayTunnel(Func<CancellationToken, Task<Stream>> open, TimeProvider? timeProvider = null, ILogger<RelayTunnel>? logger = null)
     {
         _open = open ?? throw new ArgumentNullException(nameof(open));
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger ?? NullLogger<RelayTunnel>.Instance;
     }
 
@@ -147,14 +160,20 @@ public sealed class RelayTunnel : IAsyncDisposable
                 {
                     _logger.LogInformation("Opened a stream to the relay of the host");
                     using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                    var outgoing = PumpAsync(near, far, ending.Token);
+                    var queue = new RelaySendQueue(far, _timeProvider);
+                    var sending = queue.RunAsync(ending.Token);
+                    var outgoing = ForwardFramesAsync(near, queue, ending.Token);
                     var incoming = PumpAsync(far, near, ending.Token);
 
                     // One direction ending means the connection is over: the other one must not wait for bytes
                     // that will never come.
-                    await Task.WhenAny(outgoing, incoming).ConfigureAwait(false);
+                    await Task.WhenAny(outgoing, incoming, sending).ConfigureAwait(false);
                     await ending.CancelAsync().ConfigureAwait(false);
-                    await Task.WhenAll(outgoing, incoming).ConfigureAwait(false);
+                    await Task.WhenAll(outgoing, incoming, sending).ConfigureAwait(false);
+                    if (queue.Dropped > 0)
+                    {
+                        _logger.LogInformation("Dropped {Count} late datagrams on the way to the relay of the host", queue.Dropped);
+                    }
                 }
             }
         }
@@ -169,6 +188,28 @@ public sealed class RelayTunnel : IAsyncDisposable
         finally
         {
             _slots.Release();
+        }
+    }
+
+    /// <summary>
+    /// Reads the TURN frames of a local connection as fast as they come and puts them in line for the host.
+    /// </summary>
+    /// <param name="from">The local connection.</param>
+    /// <param name="queue">The line to the host.</param>
+    /// <param name="cancellationToken">Stops reading.</param>
+    /// <returns>A task that completes when the local connection ended, sent something else than TURN or was stopped.</returns>
+    private static async Task ForwardFramesAsync(Stream from, RelaySendQueue queue, CancellationToken cancellationToken)
+    {
+        try
+        {
+            while (await TurnFraming.ReadFrameAsync(from, cancellationToken).ConfigureAwait(false) is { } frame)
+            {
+                queue.Enqueue(frame, TurnFraming.IsExpendable(frame));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or SocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The connection is over; the caller closes both ends.
         }
     }
 

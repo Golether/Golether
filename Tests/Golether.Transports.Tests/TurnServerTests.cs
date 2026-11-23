@@ -167,6 +167,43 @@ public sealed class TurnServerTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// A client whose way back is congested still gets what it sends relayed: the answer to its request waits in line
+    /// instead of stopping the reading of its stream (and, over a shared relay stream, of every channel with it).
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task Relay_KeepsRelayingForAClientThatDoesNotRead()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var peer = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var peerAddress = (IPEndPoint)peer.Client.LocalEndPoint!;
+        var connection = new StallingStream();
+        await using var client = TurnClient.Over(connection);
+        var serving = _server.ServeAsync(connection, new IPEndPoint(IPAddress.Loopback, 4000), IPAddress.Loopback, token);
+        var challenge = await client.RequestAsync(new StunMessage(Stun.ALLOCATE, Stun.CLASS_REQUEST, RandomNumberGenerator.GetBytes(12))
+            .Add(Stun.ATTR_REQUESTED_TRANSPORT, [17, 0, 0, 0]), null, token);
+        var realm = challenge.GetText(Stun.ATTR_REALM)!;
+        var nonce = challenge.GetText(Stun.ATTR_NONCE)!;
+        var key = Stun.LongTermKey(_credentials.Username, realm, _credentials.Password);
+        var allocated = await client.RequestAsync(Signed(Stun.ALLOCATE, realm, nonce).Add(Stun.ATTR_REQUESTED_TRANSPORT, [17, 0, 0, 0]), key, token);
+        var relay = allocated.GetXorAddress(Stun.ATTR_XOR_RELAYED_ADDRESS)!;
+        var bound = await client.RequestAsync(Signed(Stun.CHANNEL_BIND, realm, nonce)
+            .Add(Stun.ATTR_CHANNEL_NUMBER, [0x40, 0x01, 0, 0])
+            .AddXorAddress(Stun.ATTR_XOR_PEER_ADDRESS, peerAddress), key, token);
+        Assert.Equal(Stun.CLASS_SUCCESS, bound.Class);
+
+        connection.Stall();
+        await peer.SendAsync(new byte[1000], relay, token);
+        await connection.Blocked.WaitAsync(TimeSpan.FromSeconds(5), token);
+        await client.SendRawAsync(Signed(Stun.REFRESH, realm, nonce).Encode(key), token);
+        await client.SendRawAsync([0x40, 0x01, 0, 3, 1, 2, 3, 0], token);
+
+        Assert.Equal([1, 2, 3], (await ReceiveAsync(peer, TimeSpan.FromSeconds(5), token)).Buffer);
+        await client.DisposeAsync();
+        await serving.WaitAsync(TimeSpan.FromSeconds(10), token);
+    }
+
+    /// <summary>
     /// The TURN address carries escaped credentials and TCP transport.
     /// </summary>
     [Fact]
@@ -220,20 +257,44 @@ public sealed class TurnServerTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A minimal TURN client over TCP.
+    /// A minimal TURN client over TCP or over a connection in memory.
     /// </summary>
     private sealed class TurnClient : IAsyncDisposable
     {
         /// <summary>
-        /// The TCP connection.
+        /// The way to the server.
         /// </summary>
-        private readonly TcpClient _tcp;
+        private readonly Stream _send;
+
+        /// <summary>
+        /// The way from the server.
+        /// </summary>
+        private readonly Stream _receive;
+
+        /// <summary>
+        /// The connection, closed with the client.
+        /// </summary>
+        private readonly IDisposable _connection;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="TurnClient"/> class.
         /// </summary>
-        /// <param name="tcp">The connection.</param>
-        private TurnClient(TcpClient tcp) => _tcp = tcp;
+        /// <param name="send">The way to the server.</param>
+        /// <param name="receive">The way from the server.</param>
+        /// <param name="connection">The connection, closed with the client.</param>
+        private TurnClient(Stream send, Stream receive, IDisposable connection)
+        {
+            _send = send;
+            _receive = receive;
+            _connection = connection;
+        }
+
+        /// <summary>
+        /// Makes a client at the other end of a connection in memory that the server serves.
+        /// </summary>
+        /// <param name="connection">The connection handed to the server.</param>
+        /// <returns>The client.</returns>
+        public static TurnClient Over(StallingStream connection) => new(connection.Incoming, connection.Written, connection);
 
         /// <summary>
         /// Connects to the server.
@@ -245,7 +306,7 @@ public sealed class TurnServerTests : IAsyncLifetime
         {
             var tcp = new TcpClient();
             await tcp.ConnectAsync(IPAddress.Loopback, port, cancellationToken);
-            return new TurnClient(tcp);
+            return new TurnClient(tcp.GetStream(), tcp.GetStream(), tcp);
         }
 
         /// <summary>
@@ -268,7 +329,7 @@ public sealed class TurnServerTests : IAsyncLifetime
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>A task that completes when the bytes were sent.</returns>
         public async Task SendRawAsync(byte[] data, CancellationToken cancellationToken)
-            => await _tcp.GetStream().WriteAsync(data, cancellationToken);
+            => await _send.WriteAsync(data, cancellationToken);
 
         /// <summary>
         /// Reads one STUN message or ChannelData frame (without padding).
@@ -279,7 +340,7 @@ public sealed class TurnServerTests : IAsyncLifetime
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(TimeSpan.FromSeconds(5));
-            var stream = _tcp.GetStream();
+            var stream = _receive;
             var header = new byte[4];
             await stream.ReadExactlyAsync(header, limit.Token);
             var length = BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(2));
@@ -292,7 +353,7 @@ public sealed class TurnServerTests : IAsyncLifetime
         /// <inheritdoc />
         public ValueTask DisposeAsync()
         {
-            _tcp.Dispose();
+            _connection.Dispose();
             return ValueTask.CompletedTask;
         }
     }

@@ -10,7 +10,8 @@ namespace Golether.Transports.Tests;
 public sealed class RelayTunnelTests
 {
     /// <summary>
-    /// Every connection to the local port gets its own stream to the host, and bytes pass in both directions.
+    /// Every connection to the local port gets its own stream to the host, and bytes pass in both directions: TURN
+    /// frames whole towards the host, whatever comes back towards the cameras.
     /// </summary>
     /// <returns>A task that completes when the test is done.</returns>
     [Fact]
@@ -31,14 +32,16 @@ public sealed class RelayTunnelTests
         await near.ConnectAsync(IPAddress.Loopback, tunnel.Port, token);
         using var host = await far.AcceptTcpClientAsync(token);
 
-        await near.GetStream().WriteAsync(new byte[] { 1, 2, 3 }, token);
-        var atHost = new byte[3];
+        byte[] frame = [0x40, 0x01, 0, 3, 1, 2, 3, 0];
+        await near.GetStream().WriteAsync(frame.AsMemory(0, 5), token);
+        await near.GetStream().WriteAsync(frame.AsMemory(5), token);
+        var atHost = new byte[frame.Length];
         await host.GetStream().ReadExactlyAsync(atHost, token);
         await host.GetStream().WriteAsync(new byte[] { 4, 5 }, token);
         var atNear = new byte[2];
         await near.GetStream().ReadExactlyAsync(atNear, token);
 
-        Assert.Equal([1, 2, 3], atHost);
+        Assert.Equal(frame, atHost);
         Assert.Equal([4, 5], atNear);
         Assert.Equal(1, opened);
     }
@@ -61,6 +64,28 @@ public sealed class RelayTunnelTests
 
         near.Dispose();
 
+        Assert.Equal(0, await ReadUntilClosedAsync(host, token));
+    }
+
+    /// <summary>
+    /// A local connection that does not speak TURN is closed: the relay of the host would refuse it anyway.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task Tunnel_ClosesAConnectionThatIsNotTurn()
+    {
+        var token = TestContext.Current.CancellationToken;
+        using var far = new TcpListener(IPAddress.Loopback, 0);
+        far.Start();
+        await using var tunnel = new RelayTunnel(cancellationToken => ConnectAsync(far, cancellationToken));
+        tunnel.Start();
+        using var near = new TcpClient();
+        await near.ConnectAsync(IPAddress.Loopback, tunnel.Port, token);
+        using var host = await far.AcceptTcpClientAsync(token);
+
+        await near.GetStream().WriteAsync(new byte[] { 0xC0, 0, 0, 0 }, token);
+
+        Assert.Equal(0, await ReadUntilClosedAsync(near, token));
         Assert.Equal(0, await ReadUntilClosedAsync(host, token));
     }
 

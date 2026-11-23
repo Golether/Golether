@@ -109,6 +109,12 @@ Jeder Stream ist eine eigene TLS-Verbindung mit der Präambel `GLTH`, einer Vers
   `TurnServer`. Deshalb funktionieren Kameras und Sprache überall, wo die Sitzung funktioniert, auch wenn UDP blockiert
   und der Relay-Port von außen geschlossen ist. ICE bietet trotzdem auch direktes UDP an und nimmt es, wenn es
   durchkommt.
+  Über TCP verliert eine langsame Strecke die Pakete von Kameras und Sprache nicht, sondern lässt sie warten, und das
+  Warten wächst nur. Deshalb lesen der Tunnel des Teilnehmers und das Relay des Gastgebers jeden TURN-Rahmen sofort und
+  halten ihn in einer eigenen Warteschlange (`RelaySendQueue`): Ein Datagramm, das dort länger als 150 ms gewartet hat,
+  wird verworfen (die Sprache überbrückt die Lücke mit ihrer Fehlerkorrektur, das Video mit dem nächsten Schlüsselbild);
+  Anfragen und Antworten nie. Der Sendepuffer des Systems für Relay-Streams beträgt 64 KiB, damit sich das Warten dort
+  nicht versteckt, und eine Antwort des Relays an einen langsamen Client hält das Lesen dessen, was er sendet, nie auf.
   Der gemeinsame Stream kann erst stehen, nachdem die erste WebRTC-Verbindung die Suche nach dem Relay aufgegeben hat
   (ein Treffen über den Rendezvous-Server dauert Sekunden). Deshalb baut die anbietende Seite eine Verbindung, die
   scheitert (ICE oder DTLS) oder nicht binnen 20 Sekunden zustande kommt, nach 3, 6, 12, 24 und dann alle 30 Sekunden

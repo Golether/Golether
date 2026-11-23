@@ -115,5 +115,9 @@ internal static class TlsProtocol
             socket.ReceiveBufferSize = options.MediaSocketBufferSize;
             socket.SendBufferSize = options.MediaSocketBufferSize;
         }
+        else if (purpose is StreamPurpose.Relay or StreamPurpose.RelayShared)
+        {
+            socket.SendBufferSize = options.RelaySocketSendBufferSize;
+        }
     }
 }

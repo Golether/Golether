@@ -1192,7 +1192,7 @@ public sealed class ParticipantSession : IAsyncDisposable
             open = async token => (await OpenStreamAsync(StreamPurpose.Relay, token).ConfigureAwait(false)).Stream;
         }
 
-        var tunnel = new Transports.Relay.RelayTunnel(open, log);
+        var tunnel = new Transports.Relay.RelayTunnel(open, _timeProvider, log);
         try
         {
             tunnel.Start();

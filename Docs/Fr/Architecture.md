@@ -109,6 +109,12 @@ Chaque flux est une connexion TLS séparée avec le préambule `GLTH`, une versi
   reçoit son propre flux `Relay`) ; l'hôte confie chaque canal d'un participant admis à `TurnServer`. C'est pourquoi les
   caméras et la voix fonctionnent partout où la séance fonctionne, même quand l'UDP est bloqué et que le port du relais
   est fermé de l'extérieur. ICE propose toujours aussi l'UDP direct et le prend quand il passe.
+  Sur TCP, une route lente ne perd pas les paquets des caméras et de la voix, elle les fait attendre, et l'attente ne
+  fait que croître. C'est pourquoi le tunnel du participant et le relais de l'hôte lisent chaque trame TURN aussitôt et
+  la gardent dans leur propre file (`RelaySendQueue`) : un datagramme qui y a attendu plus de 150 ms est abandonné (la
+  voix comble le trou par sa correction d'erreurs, la vidéo par sa prochaine image clé) ; les requêtes et les réponses,
+  jamais. Le tampon d'envoi du système pour les flux du relais est de 64 Kio, pour que l'attente ne s'y cache pas, et
+  une réponse du relais à un client lent ne bloque jamais la lecture de ce que ce client envoie.
   Le flux partagé peut ne s'ouvrir qu'après que la première connexion WebRTC a renoncé à chercher le relais (une
   rencontre par le serveur de rendez-vous prend des secondes). C'est pourquoi le côté qui offre refait une connexion
   qui échoue (ICE ou DTLS) ou ne s'établit pas en 20 secondes au bout de 3, 6, 12, 24 puis toutes les 30 secondes ;

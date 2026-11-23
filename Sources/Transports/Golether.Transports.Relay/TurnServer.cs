@@ -17,6 +17,8 @@ namespace Golether.Transports.Relay;
 /// <item>Every request that changes state needs the long-term credentials of the session.</item>
 /// <item>A relay forwards only to addresses the client created a permission for, and only while the allocation lives.</item>
 /// <item>The server does not see the media: WebRTC encrypts it end to end with DTLS-SRTP.</item>
+/// <item>What goes to a client waits in a <see cref="RelaySendQueue"/>: a slow client gets the datagrams of its peers
+/// with gaps instead of seconds late, and answers to its requests never wait for the reading of what it sends.</item>
 /// </list>
 /// </remarks>
 public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
@@ -200,6 +202,9 @@ public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
         using (client)
         {
             client.NoDelay = true;
+
+            // A small buffer of the system keeps the waiting datagrams in the queue, where their age is known.
+            client.Client.SendBufferSize = _options.ClientSendBufferSize;
             await ServeClientAsync(
                 client.GetStream(),
                 Normalize((IPEndPoint)client.Client.RemoteEndPoint!),
@@ -229,6 +234,11 @@ public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
         }
         finally
         {
+            if (session.Dropped > 0)
+            {
+                _logger.LogInformation("TURN client {Client} was slow: {Count} late datagrams dropped", remote, session.Dropped);
+            }
+
             if (session.Allocation is { } allocation)
             {
                 _allocations.TryRemove(allocation, out _);
@@ -248,9 +258,9 @@ public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
     private sealed class ClientSession(TurnServer server, Stream stream, IPEndPoint remote, IPAddress local, string nonce)
     {
         /// <summary>
-        /// Serializes writes to the stream.
+        /// Everything sent to the client, in order; late datagrams are dropped.
         /// </summary>
-        private readonly SemaphoreSlim _writeGate = new(1, 1);
+        private readonly RelaySendQueue _outgoing = new(stream, server._timeProvider);
 
         /// <summary>
         /// Gets the allocation of this client.
@@ -258,11 +268,42 @@ public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
         public Allocation? Allocation { get; private set; }
 
         /// <summary>
-        /// Reads STUN messages and ChannelData frames until the client leaves.
+        /// Gets the number of datagrams for the client dropped because it did not take them in time.
+        /// </summary>
+        public long Dropped => _outgoing.Dropped;
+
+        /// <summary>
+        /// Serves the client until it leaves: sends what is in line for it and reads what it sends.
         /// </summary>
         /// <param name="cancellationToken">Stops the server.</param>
         /// <returns>A task that completes when the connection closes.</returns>
         public async Task RunAsync(CancellationToken cancellationToken)
+        {
+            using var ending = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var sending = _outgoing.RunAsync(ending.Token);
+            try
+            {
+                await ReadAsync(ending.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                await ending.CancelAsync().ConfigureAwait(false);
+                await sending.ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>
+        /// Puts a datagram of a peer in line for the client; it is dropped if the client does not take it in time.
+        /// </summary>
+        /// <param name="frame">The ChannelData frame or Data indication.</param>
+        public void SendDatagram(byte[] frame) => _outgoing.Enqueue(frame, expendable: true);
+
+        /// <summary>
+        /// Reads STUN messages and ChannelData frames until the client leaves.
+        /// </summary>
+        /// <param name="cancellationToken">Stops reading.</param>
+        /// <returns>A task that completes when the connection closes.</returns>
+        private async Task ReadAsync(CancellationToken cancellationToken)
         {
             var header = new byte[4];
             var body = new byte[StunMessage.MAX_SIZE];
@@ -308,26 +349,9 @@ public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
                 var response = await HandleAsync(message).ConfigureAwait(false);
                 if (response is not null)
                 {
-                    await WriteAsync(response).ConfigureAwait(false);
+                    // Put in line, not waited for: reading must go on while the way to the client is slow.
+                    _outgoing.Enqueue(response, expendable: false);
                 }
-            }
-        }
-
-        /// <summary>
-        /// Sends bytes to the client.
-        /// </summary>
-        /// <param name="data">The frame.</param>
-        /// <returns>A task that completes when the bytes were written.</returns>
-        public async Task WriteAsync(ReadOnlyMemory<byte> data)
-        {
-            await _writeGate.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                await stream.WriteAsync(data).ConfigureAwait(false);
-            }
-            finally
-            {
-                _writeGate.Release();
             }
         }
 
@@ -785,7 +809,7 @@ public sealed class TurnServer : IRelayStreamServer, IAsyncDisposable
                         continue;
                     }
 
-                    await _owner.WriteAsync(Frame(peer, packet.Buffer)).ConfigureAwait(false);
+                    _owner.SendDatagram(Frame(peer, packet.Buffer));
                 }
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)

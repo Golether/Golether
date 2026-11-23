@@ -39,6 +39,13 @@ public sealed record TlsTransportOptions
     public int MediaSocketBufferSize { get; init; } = 4 * 1024 * 1024;
 
     /// <summary>
+    /// Gets the send buffer of the system for the streams of the relay of cameras and voices (default 64 KiB). The
+    /// system grows its own buffer to megabytes, and the voice would wait there for seconds where its age is not seen;
+    /// a small one keeps the packets in the queues of the relay, which drop the late ones.
+    /// </summary>
+    public int RelaySocketSendBufferSize { get; init; } = 64 * 1024;
+
+    /// <summary>
     /// Validates the options.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">A value is out of range.</exception>
@@ -54,5 +61,6 @@ public sealed record TlsTransportOptions
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxPendingHandshakes, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(MaxPendingHandshakesPerAddress, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(MediaSocketBufferSize, 64 * 1024);
+        ArgumentOutOfRangeException.ThrowIfLessThan(RelaySocketSendBufferSize, 16 * 1024);
     }
 }

@@ -1384,15 +1384,17 @@ public sealed class SessionIntegrationTests : IAsyncLifetime
 
         using var camera = new System.Net.Sockets.TcpClient();
         await camera.ConnectAsync(System.Net.IPAddress.Loopback, port, token);
-        await camera.GetStream().WriteAsync(new byte[] { 1, 2, 3 }, token);
-        var echoed = new byte[3];
+        // The cameras speak TURN: a ChannelData frame with three bytes, padded to four.
+        byte[] frame = [0x40, 0x01, 0, 3, 1, 2, 3, 0];
+        await camera.GetStream().WriteAsync(frame, token);
+        var echoed = new byte[frame.Length];
         using (var limit = CancellationTokenSource.CreateLinkedTokenSource(token))
         {
             limit.CancelAfter(TimeSpan.FromSeconds(15));
             await camera.GetStream().ReadExactlyAsync(echoed, limit.Token);
         }
 
-        Assert.Equal([1, 2, 3], echoed);
+        Assert.Equal(frame, echoed);
         Assert.Contains(StreamPurpose.RelayShared, rendezvous.Purposes);
         Assert.Equal(System.Net.IPAddress.Loopback, Assert.Single(relay.Served).Local);
     }
@@ -1429,12 +1431,13 @@ public sealed class SessionIntegrationTests : IAsyncLifetime
                 }
 
                 await camera.ConnectAsync(System.Net.IPAddress.Loopback, port, token);
-                await camera.GetStream().WriteAsync(new[] { (byte)index, (byte)(index + 1) }, token);
-                var echoed = new byte[2];
+                byte[] frame = [0x40, 0x01, 0, 2, (byte)index, (byte)(index + 1), 0, 0];
+                await camera.GetStream().WriteAsync(frame, token);
+                var echoed = new byte[frame.Length];
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
                 limit.CancelAfter(TimeSpan.FromSeconds(15));
                 await camera.GetStream().ReadExactlyAsync(echoed, limit.Token);
-                Assert.Equal([(byte)index, (byte)(index + 1)], echoed);
+                Assert.Equal(frame, echoed);
             }));
 
             Assert.Equal(CONNECTIONS, relay.Served.Count);

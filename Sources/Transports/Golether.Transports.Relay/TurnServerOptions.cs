@@ -37,4 +37,11 @@ public sealed record TurnServerOptions
     /// Gets the time a connection may stay without an allocation.
     /// </summary>
     public TimeSpan IdleTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Gets the send buffer of the system for a client that came to the relay port directly (default 64 KiB). The
+    /// system grows its own buffer to megabytes, and the datagrams would wait there for seconds where their age is
+    /// not seen; a small one keeps them in the queue of the relay, which drops the late ones.
+    /// </summary>
+    public int ClientSendBufferSize { get; init; } = 64 * 1024;
 }

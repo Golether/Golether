@@ -187,6 +187,43 @@ public sealed class MeetingTests
     }
 
     /// <summary>
+    /// The host keeps its place for a meeting until the participant speaks first. A participant that speaks late (a
+    /// slow handshake on a busy device or a long route) still gets every meeting answered when the host has exactly as
+    /// many places as the participant has turns: the turn lasts until the host heard it.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task Meeting_ALateFirstWord_DoesNotOverflowTheHost()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var server = await TestServer.StartAsync();
+        using var identity = DeviceIdentity.CreateNew(TimeProvider.System);
+        var point = server.NewPoint();
+        var punched = Channel.CreateUnbounded<Socket>();
+        const int PLACES = 2;
+        const int WANTED = 6;
+        var hostOptions = _clientOptions with { MaxConcurrentAnswers = PLACES };
+        await using var host = new RendezvousHost(point, Owner(identity), socket => AnswerFirstWord(socket, punched.Writer), hostOptions);
+        await StartAndWaitAsync(host, token);
+        var dialer = new RendezvousDialer(_clientOptions with { MaxConcurrentDials = PLACES });
+
+        var dials = Enumerable.Range(0, WANTED).Select(_ => dialer.DialAsync(point, SpeakLateAsync, token)).ToList();
+        var outgoing = await Task.WhenAll(dials);
+        var incoming = new List<Socket>();
+        for (var i = 0; i < WANTED; i++)
+        {
+            incoming.Add(await punched.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(20), token));
+        }
+
+        foreach (var socket in outgoing.Concat(incoming))
+        {
+            socket.Dispose();
+        }
+
+        Assert.Equal(WANTED, server.Statistics.Snapshot().MeetingsIntroduced);
+    }
+
+    /// <summary>
     /// The journal of events tells the story of a meeting in words a person reads: the server listens, the host takes
     /// a room, a participant asks for it and both are introduced. The room appears as a tag, never by its name.
     /// </summary>
@@ -377,6 +414,35 @@ public sealed class MeetingTests
     /// <param name="identity">The identity.</param>
     /// <returns>The owner.</returns>
     private static RendezvousOwner Owner(DeviceIdentity identity) => new(identity.PublicCertificateDer, data => identity.Sign(data));
+
+    /// <summary>
+    /// The first exchange of a slow participant, shaped like a handshake: it says its first word to the host only
+    /// after a pause and waits for the host to answer it.
+    /// </summary>
+    /// <param name="socket">The punched connection.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The same connection, once the host answered.</returns>
+    private static async Task<Socket> SpeakLateAsync(Socket socket, CancellationToken cancellationToken)
+    {
+        await Task.Delay(TimeSpan.FromMilliseconds(400), cancellationToken);
+        await socket.SendAsync("hello"u8.ToArray(), SocketFlags.None, cancellationToken);
+
+        var answer = new byte[1];
+        Assert.Equal(1, await socket.ReceiveAsync(answer, SocketFlags.None, cancellationToken));
+        return socket;
+    }
+
+    /// <summary>
+    /// The receiver of a host in a handshake-shaped meeting: answers the participant's first word and keeps the
+    /// connection.
+    /// </summary>
+    /// <param name="socket">The punched connection.</param>
+    /// <param name="punched">Collects the connections.</param>
+    private static void AnswerFirstWord(Socket socket, ChannelWriter<Socket> punched)
+    {
+        socket.Send([1]);
+        punched.TryWrite(socket);
+    }
 
     /// <summary>
     /// Starts a host and waits until it holds its room.

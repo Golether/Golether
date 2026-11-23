@@ -36,8 +36,15 @@ public sealed class RendezvousPeerConnector : IRendezvousConnector
     public async Task<PeerStream> ConnectAsync(RendezvousPoint point, PeerId expectedPeer, StreamPurpose purpose, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(point);
-        var socket = await _dialer.DialAsync(point, cancellationToken).ConfigureAwait(false);
-        var remote = socket.RemoteEndPoint?.ToString() ?? point.Server.ToString();
-        return await _tls.ConnectAsync(socket, remote, expectedPeer, purpose, cancellationToken).ConfigureAwait(false);
+
+        // The handshake runs within the turn of the meeting: the host gives its place back only once it hears it.
+        return await _dialer.DialAsync(
+            point,
+            (socket, token) =>
+            {
+                var remote = socket.RemoteEndPoint?.ToString() ?? point.Server.ToString();
+                return _tls.ConnectAsync(socket, remote, expectedPeer, purpose, token);
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 }

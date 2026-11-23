@@ -51,27 +51,61 @@ public sealed class RendezvousDialer
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The connected socket; the caller owns it.</returns>
     /// <exception cref="RendezvousException">The meeting did not happen.</exception>
-    public async Task<Socket> DialAsync(RendezvousPoint point, CancellationToken cancellationToken)
+    public Task<Socket> DialAsync(RendezvousPoint point, CancellationToken cancellationToken)
+        => DialAsync(point, static (socket, _) => Task.FromResult(socket), cancellationToken);
+
+    /// <summary>
+    /// Opens a TCP connection to the host of a room and runs the first exchange over it (the handshake) while the
+    /// meeting still holds its turn.
+    /// </summary>
+    /// <remarks>
+    /// The host keeps its place for a meeting until the participant speaks first on the punched connection. A turn
+    /// given back as soon as the connection opened would let the next meeting start while the host still waits for
+    /// that first word, and the host would ignore the meetings beyond its places. The turn is therefore given back
+    /// only when <paramref name="meet"/> ends, after the host has heard the participant.
+    /// </remarks>
+    /// <typeparam name="T">The result of the first exchange.</typeparam>
+    /// <param name="point">The server and the room.</param>
+    /// <param name="meet">Runs the first exchange over the connected socket; it owns the socket from then on.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The result of <paramref name="meet"/>.</returns>
+    /// <exception cref="RendezvousException">The meeting did not happen.</exception>
+    public async Task<T> DialAsync<T>(RendezvousPoint point, Func<Socket, CancellationToken, Task<T>> meet, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(point);
+        ArgumentNullException.ThrowIfNull(meet);
 
         // The wait for a turn is not part of any timeout below: those start when the meeting does.
         await _turns.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            // The connection to the server stays open while punching: it keeps the router mapping of the port alive.
-            await using var connection = await RendezvousConnection.OpenAsync(point.Server, _options.ConnectTimeout, cancellationToken).ConfigureAwait(false);
-            await SendAsync(connection, new ConnectMessage(point.Room, LocalAddresses.Describe(connection.LocalPort)), cancellationToken).ConfigureAwait(false);
-            var targets = await connection.ReceivePunchAsync(_options.AnswerTimeout, cancellationToken).ConfigureAwait(false);
-            _logger.LogDebug("Punching from port {Port} towards {Targets}", connection.LocalPort, string.Join(", ", targets));
-            var socket = await TcpPunch.ConnectAsync(connection.LocalPort, targets, _options.PunchTimeout, cancellationToken).ConfigureAwait(false);
-            _logger.LogInformation("Met the host of the room through {Server} at {Remote}", point.Server, socket.RemoteEndPoint);
-            return socket;
+            var socket = await PunchAsync(point, cancellationToken).ConfigureAwait(false);
+            return await meet(socket, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _turns.Release();
         }
+    }
+
+    /// <summary>
+    /// Asks the server for the host of a room and punches a TCP connection to it.
+    /// </summary>
+    /// <param name="point">The server and the room.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The connected socket; the caller owns it.</returns>
+    /// <exception cref="RendezvousException">The meeting did not happen.</exception>
+    private async Task<Socket> PunchAsync(RendezvousPoint point, CancellationToken cancellationToken)
+    {
+        // The connection to the server stays open while punching: it keeps the router mapping of the port alive.
+        await using var connection = await RendezvousConnection.OpenAsync(point.Server, _options.ConnectTimeout, cancellationToken).ConfigureAwait(false);
+        await SendAsync(connection, new ConnectMessage(point.Room, LocalAddresses.Describe(connection.LocalPort)), cancellationToken).ConfigureAwait(false);
+        var targets = await connection.ReceivePunchAsync(_options.AnswerTimeout, cancellationToken).ConfigureAwait(false);
+        _logger.LogDebug("Punching from port {Port} towards {Targets}", connection.LocalPort, string.Join(", ", targets));
+
+        var socket = await TcpPunch.ConnectAsync(connection.LocalPort, targets, _options.PunchTimeout, cancellationToken).ConfigureAwait(false);
+        _logger.LogInformation("Met the host of the room through {Server} at {Remote}", point.Server, socket.RemoteEndPoint);
+        return socket;
     }
 
     /// <summary>

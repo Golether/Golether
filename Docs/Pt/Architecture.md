@@ -108,6 +108,12 @@ Cada fluxo é uma ligação TLS separada com o preâmbulo `GLTH`, uma versão e 
   fluxo `Relay` próprio); o anfitrião entrega cada canal de um participante admitido ao `TurnServer`. É por isso que as
   câmaras e a voz funcionam onde quer que a sessão funcione, mesmo com o UDP bloqueado e a porta do relé fechada a partir
   de fora. O ICE continua a oferecer também UDP direto e usa-o quando passa.
+  Sobre TCP, uma rota lenta não perde os pacotes das câmaras e da voz, fá-los esperar, e a espera só cresce. Por isso
+  o túnel do participante e o relé do anfitrião leem cada trama TURN de imediato e guardam-na numa fila própria
+  (`RelaySendQueue`): um datagrama que esperou lá mais de 150 ms é descartado (a voz cobre a falha com a sua correção de
+  erros, o vídeo com a próxima imagem-chave); os pedidos e as respostas, nunca. O buffer de envio do sistema para os
+  fluxos do relé é de 64 KiB, para que a espera não se esconda lá, e uma resposta do relé a um cliente lento nunca
+  trava a leitura do que esse cliente envia.
   O fluxo partilhado pode abrir só depois de a primeira ligação WebRTC ter desistido de procurar o relé (um encontro
   através do servidor de encontro leva segundos). Por isso o lado que oferece refaz a ligação que falha (ICE ou
   DTLS) ou não se estabelece em 20 segundos ao fim de 3, 6, 12, 24 e depois a cada 30 segundos; a sua nova oferta

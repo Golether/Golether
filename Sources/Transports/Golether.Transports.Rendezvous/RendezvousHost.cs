@@ -275,22 +275,28 @@ public sealed class RendezvousHost : IAsyncDisposable
 
         _ = Task.Run(async () =>
         {
+            Socket socket;
             try
             {
-                var socket = await AnswerAsync(punch, cancellationToken).ConfigureAwait(false);
-                _connected(socket);
+                socket = await AnswerAsync(punch, cancellationToken).ConfigureAwait(false);
             }
             catch (RendezvousException ex)
             {
                 _logger.LogInformation("A meeting through {Server} failed: {Error}", Point.Server, ex.Error);
+                return;
             }
             catch (OperationCanceledException)
             {
+                return;
             }
             finally
             {
+                // Given back before the socket is handed over: the participant's turn ends only after the handshake
+                // the receiver runs, so its next meeting always finds this place free.
                 _answerSlots.Release();
             }
+
+            _connected(socket);
         }, CancellationToken.None);
     }
 
