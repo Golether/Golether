@@ -1,4 +1,7 @@
+using Golether.Client.Enums;
 using Golether.Client.Services;
+using Golether.Client.ViewModels;
+using Golether.Core.Identity;
 using Golether.Security.Admission;
 using Golether.UI.ViewModels.Dialogs;
 
@@ -62,6 +65,21 @@ public interface IDialogService : ICommonDialogs
     /// <param name="acceptText">The text of the button that agrees.</param>
     /// <returns><see langword="true"/> when the user agreed.</returns>
     Task<bool> ConfirmAsync(string title, string message, string acceptText);
+
+    /// <summary>
+    /// Asks the host that leaves a session others are in whether to hand the session over, end it for everybody or
+    /// stay.
+    /// </summary>
+    /// <param name="canHandOver">Whether some participant can lead the others.</param>
+    /// <returns>The choice; <see cref="LeaveChoice.Stay"/> when the window was closed.</returns>
+    Task<LeaveChoice> AskLeaveAsHostAsync(bool canHandOver);
+
+    /// <summary>
+    /// Lets the host choose the participant who becomes the host.
+    /// </summary>
+    /// <param name="viewModel">The choice.</param>
+    /// <returns>The participant chosen, or <see langword="null"/> when the host cancelled.</returns>
+    Task<PeerId?> ChooseHostAsync(ChooseHostViewModel viewModel);
 
     /// <summary>
     /// Opens an address in the browser of the user.

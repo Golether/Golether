@@ -27,10 +27,10 @@ los campos van en camelCase. A es el anfitrión, P un participante.
 
 | `$t` | Dirección | Campos | Significado |
 |---|---|---|---|
-| `hello` | P → A | `version`, `displayName`, `inviteToken`, `gallery`, `sasCommit` | el primer mensaje; `sasCommit` es el SHA-256 del número aleatorio del participante para el código de verificación |
+| `hello` | P → A | `version`, `displayName`, `inviteToken`, `gallery`, `succession`, `sasCommit` | el primer mensaje; `sasCommit` es el SHA-256 del número aleatorio del participante para el código de verificación; `succession` indica que sigue la sesión hasta otro anfitrión |
 | `pending` | A → P | `sasNonce` | esperando la decisión del anfitrión; `sasNonce` es el número aleatorio del anfitrión para el código |
 | `sasReveal` | P → A | `nonce` | el número del participante en sí, enviado solo después de `pending`; el anfitrión lo comprueba contra `sasCommit` |
-| `welcome` | A → P | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket` | el participante ha sido admitido; `relay` son el puerto y las credenciales del TURN del anfitrión, creados para una sesión; `relayOverSession` significa que el anfitrión acepta TURN sobre flujos `Relay` y no hace falta un puerto aparte; `relayShared` significa que también los acepta todos en un flujo `RelayShared`; `reconnectTicket` es el billete para volver a esta sesión sin una invitación nueva |
+| `welcome` | A → P | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket`, `succession` | el participante ha sido admitido; `relay` son el puerto y las credenciales del TURN del anfitrión, creados para una sesión; `relayOverSession` significa que el anfitrión acepta TURN sobre flujos `Relay` y no hace falta un puerto aparte; `relayShared` significa que también los acepta todos en un flujo `RelayShared`; `reconnectTicket` es el billete para volver a esta sesión sin una invitación nueva; `succession` indica que el anfitrión acepta `candidacy` |
 | `rejected` | A → P | `reason`, `message` | rechazo, la conexión se cierra |
 | `ping` | P → A | `clientSendTime` | una sonda de reloj (t0, µs) |
 | `pong` | A → P | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
@@ -47,6 +47,11 @@ los campos van en camelCase. A es el anfitrión, P un participante.
 | `gallery` | A → P | `catalogId`, `title`, `total`, `offset`, `items[]` | una página de una carpeta mostrada; un `catalogId` vacío termina la muestra |
 | `show` | P → A → todos | `catalogId`, `index`, `version`, `sender` | el elemento en la pantalla de todos; el anfitrión numera la decisión y rellena `sender` |
 | `thumb` | P → A → P | `catalogId`, `index`, `image` (JPEG, base64) | la petición de una miniatura (sin `image`) y la respuesta |
+| `candidacy` | P → A | `maxParticipants`, `endpoints[]`, `room` | el participante se ofrece a llevar la sesión después del anfitrión: cuántas personas caben en sus sesiones, las direcciones de su puerto de sesión y la sala que ocuparía en el servidor de encuentro de la sesión |
+| `succession` | A → P | `members[]`, `successors[]` | quién llevaría la sesión si el anfitrión desapareciera: los participantes en el orden en que se unieron (el anfitrión primero) y los candidatos en el mismo orden |
+| `promote` | A → P | `members[]` | el anfitrión pide al participante que pase a ser el anfitrión ahora y deje entrar a los participantes nombrados |
+| `promoted` | P → A | `accepted`, `endpoints[]`, `room` | la respuesta: su sesión está abierta y se llega a ella allí, o no se pudo abrir |
+| `move` | A → P | `host` (`peerId`, `displayName`, `maxParticipants`, `endpoints[]`, `room`) | la sesión se muda a ese anfitrión: el participante fija su clave y va allí |
 | `bye` | cualquiera | `reason` | salida; `reason` siempre va vacío y el receptor lo ignora |
 
 `PlaybackState`: `state` (`0` en pausa, `1` reproduciendo), `position` (`hh:mm:ss.fffffff`), `referenceTime` (µs según
@@ -137,6 +142,26 @@ después: con uno anterior recibe al momento `rejected` con el motivo `5` o `1`,
 lo envía en el campo `inviteToken` de `hello`; el anfitrión compara el billete con el emitido para ese dispositivo en
 tiempo constante y se salta la comprobación de la invitación. La confirmación del anfitrión se pide como en una entrada
 normal. Cuando el anfitrión expulsa a un participante, se le retira el billete.
+
+### Cambio de anfitrión
+
+Un participante que sigue la sesión hasta otro anfitrión lo dice en `hello` (`succession`); un anfitrión que acepta
+ofertas para llevar la sesión lo dice en `welcome` (`succession`). Ningún lado envía los mensajes de abajo a un lado
+que no lo dijo: una versión anterior toma un `$t` desconocido por una conexión rota. Un navegador no envía ofertas ni
+sigue la sesión.
+
+- **Plan.** El anfitrión envía `succession` cada vez que cambian los participantes o las ofertas. Un candidato lleva
+  `n` personas si `maxParticipants` ≥ `n`; en el plan `n` son todos menos el anfitrión.
+- **Cesión.** El anfitrión envía `promote` al participante elegido y espera `promoted` hasta 20 s. Con `accepted`
+  envía `move` a todos los demás que siguen y cierra su sesión; los que no siguen reciben `bye`. Un anfitrión que se
+  queda llega al nuevo como los demás.
+- **Entrada.** El nuevo anfitrión deja entrar por sus claves a los participantes nombrados en `promote` (en una toma
+  del relevo, en el plan), sin invitación y sin preguntar a su usuario; `hello` y los números del código se
+  intercambian como siempre, el token no se comprueba. El camino al nuevo anfitrión es una invitación hecha con `move`:
+  su clave, sus direcciones y su sala en el servidor de encuentro que usaba la sesión, con la misma señalización.
+- **Anfitrión perdido.** Si el anfitrión no vuelve en 40 s (los cinco primeros intentos de reconexión), el participante
+  toma el plan: el siguiente candidato abre su sesión; los demás prueban cada candidato tres veces (a los 3, 5 y 8 s) y
+  pasan al siguiente.
 
 ### Una carpeta mostrada
 

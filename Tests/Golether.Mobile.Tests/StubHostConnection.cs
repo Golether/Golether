@@ -64,6 +64,11 @@ internal sealed class StubHostConnection : IHostConnection
     public List<PeerId> Removed { get; } = [];
 
     /// <summary>
+    /// Gets the participants the session was handed to.
+    /// </summary>
+    public List<PeerId> HandedTo { get; } = [];
+
+    /// <summary>
     /// Gets a value indicating whether the session was ended.
     /// </summary>
     public bool IsDisposed { get; private set; }
@@ -116,6 +121,13 @@ internal sealed class StubHostConnection : IHostConnection
     public Task RemoveParticipantAsync(PeerId peerId)
     {
         Removed.Add(peerId);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public Task HandOverAsync(PeerId successor, CancellationToken cancellationToken)
+    {
+        HandedTo.Add(successor);
         return Task.CompletedTask;
     }
 

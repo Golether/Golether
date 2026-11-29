@@ -314,6 +314,11 @@ public sealed class ParticipantSession : IAsyncDisposable
     private VerificationCode? _code;
 
     /// <summary>
+    /// The latest plan of who would lead if the host vanished, or <see langword="null"/>. Guarded by <see cref="_gate"/>.
+    /// </summary>
+    private SuccessionPlan? _succession;
+
+    /// <summary>
     /// The identifier of the showing of pictures, or <see langword="null"/> while the host shows none.
     /// </summary>
     private string? _galleryId;
@@ -493,6 +498,67 @@ public sealed class ParticipantSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// Gets a value indicating whether this device follows the session to another host: it tells the host so, and is
+    /// then sent the plan of succession, asked to lead and moved. Set by an application that can follow.
+    /// </summary>
+    public bool FollowsMoves { get; init; }
+
+    /// <summary>
+    /// Gets what this device offers to lead the session after its host, or <see langword="null"/> when it cannot.
+    /// </summary>
+    public HostOffer? Candidacy { get; init; }
+
+    /// <summary>
+    /// Gets the identifier of this device.
+    /// </summary>
+    public PeerId LocalPeer => _localPeer;
+
+    /// <summary>
+    /// Gets the invitation this session was joined with, or <see langword="null"/> before the join.
+    /// </summary>
+    public Invite? Invitation => _invite;
+
+    /// <summary>
+    /// Gets the latest plan of who would lead if the host vanished, or <see langword="null"/> when the host sent none.
+    /// </summary>
+    public SuccessionPlan? Succession
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _succession;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gets the host the session moved to, or <see langword="null"/>: the session ended because the host handed it to
+    /// another participant, and this device is to come there.
+    /// </summary>
+    public HostCandidate? MovedTo { get; private set; }
+
+    /// <summary>
+    /// Raised when the host asks this device to become the host now. Raised on a background thread; the handler
+    /// must not wait for the new session there.
+    /// </summary>
+    public event EventHandler<PromotionRequest>? PromotionRequested;
+
+    /// <summary>
+    /// Answers the host that asked this device to become the host.
+    /// </summary>
+    /// <param name="endpoints">The addresses of the session this device opened, or <see langword="null"/> when it could
+    /// not open one.</param>
+    /// <param name="room">The room the session holds on the rendezvous server, or <see langword="null"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the answer was sent.</returns>
+    public async Task AnswerPromotionAsync(IReadOnlyList<PeerEndpoint>? endpoints, string? room, CancellationToken cancellationToken)
+    {
+        var channel = _channel ?? throw new InvalidOperationException(Texts.Get("Session.Error.NotJoined"));
+        await SendAsync(channel, new PromotedMessage(endpoints is not null, endpoints ?? [], room), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Gets the invitation that brings this device back to the session, or <see langword="null"/> without a ticket.
     /// </summary>
     public Invite? ReconnectInvite
@@ -535,7 +601,7 @@ public sealed class ParticipantSession : IAsyncDisposable
         // itself follows when the host has named its own.
         var nonce = SasCommitment.CreateNonce();
         await _channel.SendAsync(
-            new HelloMessage(SessionMessage.PROTOCOL_VERSION, DisplayName, invite.Token) { Gallery = true, SasCommit = SasCommitment.Commit(nonce) },
+            new HelloMessage(SessionMessage.PROTOCOL_VERSION, DisplayName, invite.Token) { Gallery = true, Succession = FollowsMoves, SasCommit = SasCommitment.Commit(nonce) },
             cancellationToken).ConfigureAwait(false);
 
         WelcomeMessage welcome;
@@ -646,6 +712,13 @@ public sealed class ParticipantSession : IAsyncDisposable
         _conference?.SetStunServer(invite.Rendezvous?.StunUri);
         _conference?.Start();
         SyncConference();
+
+        // A host of an earlier version would take the offer for a broken connection.
+        if (welcome.Succession && FollowsMoves && Candidacy is { } offer)
+        {
+            await SendAsync(_channel, new CandidacyMessage(offer.MaxParticipants, offer.Endpoints, offer.Room), cancellationToken).ConfigureAwait(false);
+        }
+
         if (welcome.Media is not null)
         {
             await PrepareMediaAsync(welcome.Media, cancellationToken).ConfigureAwait(false);
@@ -1310,6 +1383,21 @@ public sealed class ParticipantSession : IAsyncDisposable
                         }
 
                         break;
+                    case SuccessionMessage succession when FollowsMoves && succession.Sanitize() is { } plan:
+                        lock (_gate)
+                        {
+                            _succession = new SuccessionPlan(plan.Members, plan.Successors);
+                        }
+
+                        break;
+                    case PromoteMessage promote when FollowsMoves:
+                        PromotionRequested?.Invoke(this, new PromotionRequest(SuccessionMessage.SanitizeMembers(promote.Members)));
+                        break;
+                    case MoveMessage { Host: not null } move when FollowsMoves && move.Host.Sanitize() is { } target && target.PeerId != _localPeer:
+                        // Not an end by the host: the session goes on with another one, and this device follows it.
+                        MovedTo = target;
+                        reason = Texts.Format("Session.Event.HostMoved", target.DisplayName);
+                        return;
                     case ByeMessage:
                         // Texts do not travel over the network: whatever the host wrote, the end of the session is
                         // worded here, in the language of this side.

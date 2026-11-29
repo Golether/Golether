@@ -16,6 +16,13 @@ public sealed record HelloMessage(int Version, string DisplayName, string? Invit
     public bool Gallery { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the participant follows the session when it changes hosts: it understands
+    /// the plan of succession, the request to become the host and the move to another one. A participant of an
+    /// earlier version does not say so and is never sent these messages.
+    /// </summary>
+    public bool Succession { get; init; }
+
+    /// <summary>
     /// Gets the commitment to the random number of the participant for the verification code: the SHA-256 of the
     /// number, 64 lowercase hexadecimal digits. The number itself follows only after the host named its own.
     /// </summary>

@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -108,6 +109,88 @@ public sealed class MainWindowTests
         TestContext.Current.CancellationToken);
 
     /// <summary>
+    /// The host can hand the session to a participant that can lead everybody: the menu of its tile offers it, the host
+    /// is asked first, and the session is handed over with the host staying.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public Task ParticipantMenu_HandsTheSessionOver() => RunAsync(async fixture =>
+    {
+        fixture.GuestHostLimit = 5;
+        fixture.ViewModel.Refresh();
+        await fixture.Settle();
+        fixture.Dialogs.ConfirmAsync(default!, default!, default!).ReturnsForAnyArgs(true);
+        var tile = fixture.Tile("Марина");
+
+        fixture.Click(tile, MouseButton.Right);
+        await fixture.Settle();
+        var entry = tile.ContextMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == "Назначить ведущим");
+        Assert.True(entry.IsVisible);
+        entry.Command!.Execute(null);
+        await fixture.Settle();
+
+        await fixture.Dialogs.Received(1).ConfirmAsync("Передать роль ведущего?", Arg.Is<string>(t => t.Contains("Марина", StringComparison.Ordinal)), "Передать");
+        await fixture.Sessions.Received(1).HandOverAsync(_guest, true, Arg.Any<CancellationToken>());
+        tile.ContextMenu.Close();
+    });
+
+    /// <summary>
+    /// The choice of the new host: nothing can be chosen until a participant is picked, and the one picked is lit in
+    /// the teal of the project.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public Task ChooseHostDialog_ChoosesOnlyAPickedParticipant() => _session.Value.Dispatch(
+        () =>
+        {
+            var marina = new ParticipantItemViewModel(_guest) { Name = "Марина" };
+            var oleg = new ParticipantItemViewModel(PeerId.Parse(new string('c', 64))) { Name = "Олег" };
+            var choice = new ChooseHostViewModel([marina, oleg]);
+            var dialog = new Golether.UI.Views.Dialogs.ChooseHostDialog(choice);
+            dialog.Show();
+            Dispatcher.UIThread.RunJobs();
+            var choose = dialog.FindControl<Button>("ChooseButton")!;
+            Assert.False(choose.IsEnabled);
+
+            var list = dialog.FindControl<ListBox>("CandidateList")!;
+            list.SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            Assert.True(choose.IsEnabled);
+            Assert.Equal(oleg.PeerId, choice.Chosen);
+            var item = list.ContainerFromIndex(1)!;
+            var frame = item.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
+            Assert.Equal(((ISolidColorBrush)dialog.FindResource("GoletherSecure")!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(frame.BorderBrush).Color);
+            dialog.Close();
+        },
+        TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// The menu of a text field speaks the language of the application, not the English of Fluent.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public Task TextBoxMenu_SpeaksTheLanguageOfTheApplication() => _session.Value.Dispatch(
+        () =>
+        {
+            var field = new TextBox { Text = "текст" };
+            var window = new Window { Content = field, Width = 300, Height = 200 };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var menu = Assert.IsType<MenuFlyout>(field.ContextFlyout);
+            menu.ShowAt(field);
+            Dispatcher.UIThread.RunJobs();
+            var headers = menu.Items.OfType<MenuItem>().Select(i => i.Header as string).ToArray();
+            menu.Hide();
+            window.Close();
+
+            Assert.Equal(["Вырезать", "Копировать", "Вставить"], headers);
+        },
+        TestContext.Current.CancellationToken);
+
+    /// <summary>
     /// A right click on a participant tile opens the menu: the local voice volume, and for the host the two
     /// switch-off commands; the own tile has no menu; the commands reach the session and the conference.
     /// </summary>
@@ -125,10 +208,10 @@ public sealed class MainWindowTests
         var menu = guestTile.ContextMenu!;
         Assert.True(menu.IsOpen);
         await fixture.Settle();
-        var items = menu.Items.OfType<MenuItem>().ToArray();
+        // A participant that cannot lead (an earlier version, a browser) is not offered the role of the host.
+        var items = menu.Items.OfType<MenuItem>().Where(i => i.IsVisible).ToArray();
         var texts = items.Select(i => i.Header as string).ToArray();
         Assert.Equal([null, "Обычная громкость (100 %)", "Вывести в отдельное окно", "Выключить микрофон", "Выключить камеру", "Исключить из сеанса"], texts);
-        Assert.All(items, i => Assert.True(i.IsVisible));
         Assert.DoesNotContain(texts, t => t?.Contains("Включить", StringComparison.Ordinal) == true);
 
         items[3].Command!.Execute(null);
@@ -835,7 +918,8 @@ public sealed class MainWindowTests
 
     /// <summary>
     /// The states of the session in the top bar look like the buttons beside them: the same height and the same
-    /// slightly rounded corners, not round pills of their own.
+    /// slightly rounded corners, not round pills of their own. The host has no synchronization state: everybody
+    /// follows it, so only the security and the host mark are there.
     /// </summary>
     /// <returns>A task that completes when the test is done.</returns>
     [Fact]
@@ -848,7 +932,7 @@ public sealed class MainWindowTests
             .Where(border => border.Classes.Contains("status") && border.IsEffectivelyVisible && border.Bounds.Width > 0)
             .ToArray();
 
-        Assert.Equal(3, states.Length);
+        Assert.Equal(2, states.Length);
         Assert.All(states, state =>
         {
             Assert.Equal(settings.Bounds.Height, state.Bounds.Height, 0.5);
@@ -2409,7 +2493,7 @@ public sealed class MainWindowTests
             var conference = Conference;
             ViewModel = new MainWindowViewModel(
                 Sessions,
-                Substitute.For<IDialogService>(),
+                Dialogs,
                 Settings,
                 new InlineDispatcher(),
                 _ => throw new NotSupportedException(),
@@ -2434,6 +2518,11 @@ public sealed class MainWindowTests
         /// Gets the session service.
         /// </summary>
         public ISessionService Sessions { get; } = Substitute.For<ISessionService>();
+
+        /// <summary>
+        /// Gets the dialogs.
+        /// </summary>
+        public IDialogService Dialogs { get; } = Substitute.For<IDialogService>();
 
         /// <summary>
         /// Gets the native components; both are shipped with the application unless a test says otherwise.
@@ -2474,6 +2563,11 @@ public sealed class MainWindowTests
         /// Gets or sets a value indicating whether the participant reports the microphone as off.
         /// </summary>
         public bool GuestMicrophoneOff { get; set; }
+
+        /// <summary>
+        /// Gets or sets how many people the participant can lead as the host; 0 when it cannot.
+        /// </summary>
+        public int GuestHostLimit { get; set; }
 
         /// <summary>
         /// Gets or sets a value indicating whether the participant is in the session.
@@ -2646,7 +2740,7 @@ public sealed class MainWindowTests
                 [
                     new ParticipantView(new ParticipantInfo(_host, "Вы", true), new ParticipantStatus { PeerId = _host, Position = Position }, true),
                     .. GuestPresent
-                        ? [new ParticipantView(new ParticipantInfo(_guest, "Марина", false), new ParticipantStatus { PeerId = _guest, MicrophoneOff = GuestMicrophoneOff, GalleryView = GuestGalleryView }, false)]
+                        ? [new ParticipantView(new ParticipantInfo(_guest, "Марина", false), new ParticipantStatus { PeerId = _guest, MicrophoneOff = GuestMicrophoneOff, GalleryView = GuestGalleryView }, false) { HostLimit = GuestHostLimit }]
                         : Array.Empty<ParticipantView>(),
                     .. Enumerable.Range(0, ExtraGuests).Select(i =>
                     {

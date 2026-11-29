@@ -194,6 +194,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
     private int _refreshQueued;
 
     /// <summary>
+    /// Whether this host is handing the session over and stays: for a moment it is in no session at all.
+    /// </summary>
+    private bool _handingOver;
+
+    /// <summary>
     /// Remembers where films were stopped.
     /// </summary>
     private readonly ResumeTracker _resume;
@@ -1127,6 +1132,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
     public partial bool OpenRouterPort { get; set; } = true;
 
     /// <summary>
+    /// Passes the session port to the sessions: a hosted one listens on it, and a joined one offers it in case this
+    /// device becomes the host.
+    /// </summary>
+    /// <param name="value">The new value.</param>
+    partial void OnPortChanged(decimal? value) => _session.HostPort = (int)(value ?? TlsTransportOptions.DEFAULT_PORT);
+
+    /// <summary>
     /// Passes the router port choice to the sessions and remembers it.
     /// </summary>
     /// <param name="value">The new value.</param>
@@ -1800,6 +1812,13 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
         var snapshot = _session.GetSnapshot();
         ReconnectText = _session.ReconnectMessage;
         IsInSession = (snapshot is not null && snapshot.State != SessionState.Ended) || IsReconnecting;
+        if (snapshot is null && _handingOver)
+        {
+            // The host that hands the session over and stays is between its own session and that of the new host:
+            // the chat, the strokes and the tiles go on in the same session and are kept.
+            return;
+        }
+
         if (snapshot is null)
         {
             Gallery.Update(null, Participants);
@@ -2481,10 +2500,83 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
             return true;
         }
 
+        // The others need not lose the session: one of them can lead it on.
+        if (IsHost && Participants.Any(p => !p.IsLocal))
+        {
+            return await ChooseHowToLeaveAsync();
+        }
+
         return await _dialogs.ConfirmAsync(
             Texts.Get("Main.Leave.Confirm.Title"),
             Texts.Get(IsHost ? "Main.Leave.Confirm.HostText" : "Main.Leave.Confirm.ParticipantText"),
             Texts.Get("Main.Leave.Confirm.Accept"));
+    }
+
+    /// <summary>
+    /// Asks the host that leaves a session others are in what becomes of it: it ends for everybody, or goes on with
+    /// the participant the host chooses. A host that changed their mind, or did not choose anybody, keeps the session.
+    /// </summary>
+    /// <returns><see langword="true"/> when the host may leave: the session ends, or is in the hands of the new host
+    /// already.</returns>
+    private async Task<bool> ChooseHowToLeaveAsync()
+    {
+        // The host leaves: the new host leads the others, itself included.
+        var people = Participants.Count - 1;
+        var candidates = Participants.Where(p => !p.IsLocal && p.HostLimit >= people).ToArray();
+        switch (await _dialogs.AskLeaveAsHostAsync(candidates.Length > 0))
+        {
+            case LeaveChoice.EndForAll:
+                return true;
+            case LeaveChoice.HandOver when await _dialogs.ChooseHostAsync(new ChooseHostViewModel(candidates)) is { } successor:
+                return await HandOverAsync(successor, hostStays: false);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Hands the session to a participant (host only), after asking: the showing stops for everybody and this device
+    /// stays as a participant.
+    /// </summary>
+    /// <param name="peerId">The participant.</param>
+    /// <returns>A task that completes when the session is in the hands of the participant or the host changed their
+    /// mind.</returns>
+    private async Task MakeHostAsync(Core.Identity.PeerId peerId)
+    {
+        var name = Participants.FirstOrDefault(p => p.PeerId == peerId)?.Name ?? string.Empty;
+        if (await _dialogs.ConfirmAsync(
+            Texts.Get("Main.MakeHost.Confirm.Title"),
+            Texts.Format("Main.MakeHost.Confirm.Text", name),
+            Texts.Get("Main.MakeHost.Confirm.Accept")))
+        {
+            await HandOverAsync(peerId, hostStays: true);
+        }
+    }
+
+    /// <summary>
+    /// Hands the session to a participant and reports a failure; the session then stays with this host.
+    /// </summary>
+    /// <param name="peerId">The participant.</param>
+    /// <param name="hostStays">Whether this device stays as a participant.</param>
+    /// <returns><see langword="true"/> when the session is in the hands of the participant.</returns>
+    private async Task<bool> HandOverAsync(Core.Identity.PeerId peerId, bool hostStays)
+    {
+        _handingOver = hostStays;
+        try
+        {
+            await _session.HandOverAsync(peerId, hostStays, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or SessionJoinException)
+        {
+            _handingOver = false;
+            await _dialogs.ShowErrorAsync(Texts.Get("Main.Error.HandOverFailed"), ex.Message);
+            Refresh();
+            return false;
+        }
+
+        _handingOver = false;
+        Refresh();
+        return true;
     }
 
     /// <summary>
@@ -2623,7 +2715,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
             var item = Participants.FirstOrDefault(p => p.PeerId == views[i].Info.PeerId);
             if (item is null)
             {
-                item = new ParticipantItemViewModel(views[i].Info.PeerId, SwitchOffParticipantDevicesAsync, ChangeVoiceVolume, RemoveParticipantAsync);
+                item = new ParticipantItemViewModel(views[i].Info.PeerId, SwitchOffParticipantDevicesAsync, ChangeVoiceVolume, RemoveParticipantAsync, MakeHostAsync);
                 Participants.Insert(_participantsReordered ? Participants.Count : Math.Min(i, Participants.Count), item);
                 if (!views[i].IsLocal)
                 {
@@ -2634,6 +2726,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
             item.Update(views[i], duration);
             item.AvatarImage = _peerAvatars.Find(item.PeerId);
             item.CanModerate = IsHost && !item.IsLocal;
+
+            // The host stays as a participant: the new host leads everybody, the host included.
+            item.CanBecomeHost = item.CanModerate && item.HostLimit >= views.Count;
         }
     }
 
@@ -2736,30 +2831,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
             return;
         }
 
-        var drifts = snapshot.Participants.Select(p => p.Status).OfType<Core.Session.ParticipantStatus>().Where(s => s.Position is not null).ToArray();
-        if (drifts.Length == 0 || snapshot.Playback?.State != PlayState.Playing)
-        {
-            SyncText = Texts.Get(snapshot.Playback?.State == PlayState.Playing ? "Main.Sync.Syncing" : IsEnded ? "Main.Sync.Ended" : "Main.Sync.Paused");
-            SyncLevel = IndicatorLevel.Neutral;
-            return;
-        }
-
-        // Alone there is nobody to be in sync with: the drift of this player from the clock of the session is its own
-        // business, and the sync engine evens it out.
-        if (!snapshot.Participants.Any(p => !p.IsLocal && p.Status?.Position is not null))
-        {
-            SyncText = Texts.Get("Main.Sync.Playing");
-            SyncLevel = IndicatorLevel.Good;
-            return;
-        }
-
-        var worst = drifts.Max(s => s.Drift.Duration());
-        SyncText = Texts.Format("Main.Sync.InSync", Texts.Format("Format.Milliseconds", (int)worst.TotalMilliseconds));
-        SyncLevel = DisplayFormat.DriftLevel(worst);
-        if (drifts.Any(s => s.IsBuffering))
-        {
-            SyncText = Texts.Get("Main.Sync.SomeoneBuffering");
-            SyncLevel = IndicatorLevel.Warning;
-        }
+        (SyncText, SyncLevel) = SyncIndicator.Describe(snapshot, snapshot.IsHost, IsEnded);
     }
 }

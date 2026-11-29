@@ -27,10 +27,10 @@ noms de champs sont en camelCase. H est l'hôte, P un participant.
 
 | `$t` | Sens | Champs | Signification |
 |---|---|---|---|
-| `hello` | P → H | `version`, `displayName`, `inviteToken`, `gallery`, `sasCommit` | le premier message ; `sasCommit` est le SHA-256 du nombre aléatoire du participant pour le code de vérification |
+| `hello` | P → H | `version`, `displayName`, `inviteToken`, `gallery`, `succession`, `sasCommit` | le premier message ; `sasCommit` est le SHA-256 du nombre aléatoire du participant pour le code de vérification ; `succession` signifie qu'il suit la séance chez un autre hôte |
 | `pending` | H → P | `sasNonce` | en attente de la décision de l'hôte ; `sasNonce` est le nombre aléatoire de l'hôte pour le code |
 | `sasReveal` | P → H | `nonce` | le nombre du participant lui-même, envoyé seulement après `pending` ; l'hôte le vérifie avec `sasCommit` |
-| `welcome` | H → P | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket` | le participant est admis ; `relay` sont le port et les identifiants du TURN de l'hôte, créés pour une séance ; `relayOverSession` signifie que l'hôte accepte le TURN sur des flux `Relay` et qu'aucun port séparé n'est nécessaire ; `relayShared` signifie qu'il les accepte aussi tous dans un flux `RelayShared` ; `reconnectTicket` est le ticket pour revenir dans cette séance sans nouvelle invitation |
+| `welcome` | H → P | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket`, `succession` | le participant est admis ; `relay` sont le port et les identifiants du TURN de l'hôte, créés pour une séance ; `relayOverSession` signifie que l'hôte accepte le TURN sur des flux `Relay` et qu'aucun port séparé n'est nécessaire ; `relayShared` signifie qu'il les accepte aussi tous dans un flux `RelayShared` ; `reconnectTicket` est le ticket pour revenir dans cette séance sans nouvelle invitation ; `succession` signifie que l'hôte accepte `candidacy` |
 | `rejected` | H → P | `reason`, `message` | refus, la connexion est fermée |
 | `ping` | P → H | `clientSendTime` | une sonde d'horloge (t0, µs) |
 | `pong` | H → P | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
@@ -47,6 +47,11 @@ noms de champs sont en camelCase. H est l'hôte, P un participant.
 | `gallery` | H → P | `catalogId`, `title`, `total`, `offset`, `items[]` | une page d'un dossier montré ; un `catalogId` vide termine la présentation |
 | `show` | P → H → tous | `catalogId`, `index`, `version`, `sender` | l'élément sur l'écran de tous ; l'hôte numérote la décision et remplit `sender` |
 | `thumb` | P → H → P | `catalogId`, `index`, `image` (JPEG, base64) | la demande d'une miniature (sans `image`) et la réponse |
+| `candidacy` | P → H | `maxParticipants`, `endpoints[]`, `room` | le participant propose de mener la séance après l'hôte : combien de personnes tiennent dans ses séances, les adresses de son port de séance et la salle qu'il tiendrait sur le serveur de rendez-vous de la séance |
+| `succession` | H → P | `members[]`, `successors[]` | qui mènerait si l'hôte disparaissait : les participants dans l'ordre où ils ont rejoint (l'hôte en premier) et les candidats dans le même ordre |
+| `promote` | H → P | `members[]` | l'hôte demande au participant de devenir l'hôte maintenant et de laisser entrer les participants nommés |
+| `promoted` | P → H | `accepted`, `endpoints[]`, `room` | la réponse : sa séance est ouverte et joignable là, ou elle n'a pas pu s'ouvrir |
+| `move` | H → P | `host` (`peerId`, `displayName`, `maxParticipants`, `endpoints[]`, `room`) | la séance déménage chez cet hôte : le participant épingle sa clé et y va |
 | `bye` | tous | `reason` | départ ; `reason` est toujours vide et le destinataire l'ignore |
 
 `PlaybackState` : `state` (`0` en pause, `1` en lecture), `position` (`hh:mm:ss.fffffff`), `referenceTime` (µs selon
@@ -135,6 +140,26 @@ tard : pour un jeton antérieur, il reçoit aussitôt `rejected` avec le motif `
 l'envoie dans le champ `inviteToken` de `hello` ; l'hôte compare le ticket à celui émis pour cet appareil en temps
 constant et saute la vérification de l'invitation. La confirmation de l'hôte est demandée comme pour une entrée
 ordinaire. Quand l'hôte retire un participant, le ticket lui est retiré.
+
+### Changement d'hôte
+
+Un participant qui suit la séance chez un autre hôte le dit dans `hello` (`succession`) ; un hôte qui accepte les
+offres de mener la séance le dit dans `welcome` (`succession`). Aucun côté n'envoie les messages ci-dessous à un côté
+qui ne l'a pas dit : une version antérieure prend un `$t` inconnu pour une connexion coupée. Un navigateur n'envoie pas
+d'offre et ne suit pas.
+
+- **Plan.** L'hôte envoie `succession` à chaque changement des participants ou des offres. Un candidat mène `n`
+  personnes si `maxParticipants` ≥ `n` ; dans le plan, `n` est tout le monde sauf l'hôte.
+- **Passation.** L'hôte envoie `promote` au participant choisi et attend `promoted` jusqu'à 20 s. Avec `accepted`, il
+  envoie `move` à tous les autres qui suivent et ferme sa séance ; ceux qui ne suivent pas reçoivent `bye`. Un hôte qui
+  reste rejoint le nouveau comme les autres.
+- **Entrée.** Le nouvel hôte laisse entrer par leurs clés les participants nommés dans `promote` (lors d'une reprise,
+  dans le plan), sans invitation et sans demander à son utilisateur ; `hello` et les nombres du code s'échangent comme
+  d'habitude, le jeton n'est pas vérifié. Le chemin vers le nouvel hôte est une invitation faite à partir de `move` :
+  sa clé, ses adresses et sa salle sur le serveur de rendez-vous qu'utilisait la séance, avec la même signalisation.
+- **Hôte perdu.** Si l'hôte n'est pas revenu en 40 s (les cinq premières tentatives de reconnexion), le participant
+  prend le plan : le candidat suivant ouvre sa séance ; les autres essaient chaque candidat trois fois (après 3, 5 et
+  8 s), puis passent au suivant.
 
 ### Un dossier montré
 

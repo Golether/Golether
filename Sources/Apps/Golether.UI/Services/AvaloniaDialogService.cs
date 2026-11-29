@@ -4,8 +4,11 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Golether.Client.Enums;
 using Golether.Client.Services;
+using Golether.Client.ViewModels;
 using Golether.Core.Configuration;
+using Golether.Core.Identity;
 using Golether.Localization;
 using Golether.Security.Admission;
 using Golether.UI.ViewModels.Dialogs;
@@ -104,6 +107,14 @@ public sealed class AvaloniaDialogService : IDialogService
     /// <inheritdoc />
     public async Task<bool> ConfirmAsync(string title, string message, string acceptText)
         => await new MessageDialog(title, message, acceptText).ShowDialog<bool?>(ActiveOwner) == true;
+
+    /// <inheritdoc />
+    public async Task<LeaveChoice> AskLeaveAsHostAsync(bool canHandOver)
+        => await new LeaveHostDialog(canHandOver).ShowDialog<LeaveChoice?>(ActiveOwner) ?? LeaveChoice.Stay;
+
+    /// <inheritdoc />
+    public async Task<PeerId?> ChooseHostAsync(ChooseHostViewModel viewModel)
+        => await new ChooseHostDialog(viewModel).ShowDialog<bool?>(ActiveOwner) == true ? viewModel.Chosen : null;
 
     /// <inheritdoc />
     public async Task<bool> OpenLinkAsync(string url)

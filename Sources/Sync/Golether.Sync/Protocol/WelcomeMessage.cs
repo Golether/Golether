@@ -48,6 +48,12 @@ public sealed record WelcomeMessage(
     public string? ReconnectTicket { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether the host takes the offers of participants to become the host after it
+    /// (<see cref="CandidacyMessage"/>). A host of an earlier version does not say so and is never sent one.
+    /// </summary>
+    public bool Succession { get; init; }
+
+    /// <summary>
     /// Returns the relay when its fields are sane.
     /// </summary>
     /// <returns>The relay or <see langword="null"/>.</returns>

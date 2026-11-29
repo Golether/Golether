@@ -196,6 +196,31 @@ O estado da sessão (`PlaybackState`): “no momento `ReferenceTime` segundo o r
   quebra, o `ParticipantReconnector` tenta voltar oito vezes com pausas de 2, 3, 5, 10, 20 e 30 segundos; o anfitrião confirma a
   entrada de cada vez.
 
+## Troca de anfitrião
+
+O anfitrião é o centro da sessão: todos estão ligados a ele, ele serve o ficheiro e mantém o reencaminhamento, a sala
+no servidor de encontro e a porta no router. Por isso um novo anfitrião não recebe apenas direitos: a sessão muda-se
+para ele.
+
+- `SuccessionRoster` no anfitrião guarda a ordem em que os participantes entraram (um dispositivo que volta mantém o
+  seu lugar), os participantes por quem outro anfitrião se responsabilizou e as ofertas dos participantes para
+  conduzir a sessão (`HostCandidate`: quantas pessoas cabem nas suas sessões, os endereços da sua porta de sessão e a
+  sala que ocupará no servidor de encontro da sessão). `HostSession.GetSuccession` faz o plano (`SuccessionPlan`) e
+  envia-o a todos os que seguem o anfitrião. Um candidato conduz `n` pessoas se `n` não passar o seu limite (5 num
+  computador, 3 num telemóvel).
+- **Passagem** (`HostSession.HandOverAsync`): o participante escolhido abre a sua sessão (`SessionHosting` com a sua
+  porta de sessão, o servidor de encontro e a sinalização da sessão e a sala que ofereceu), recebe os participantes
+  com `HostSession.Vouch` e responde. Os outros recebem `move`, e `ParticipantReconnector.FollowAsync` leva-os até lá.
+  O anfitrião sai («Terminar» ou fechar a janela) ou chega ao novo anfitrião como participante (o menu de um mosaico).
+  O que está a ser mostrado para para todos: o ficheiro estava no anfitrião anterior.
+- **Anfitrião perdido**: `ParticipantReconnector.RunAsync` tenta voltar ao anfitrião durante 40 segundos e depois segue
+  o plano: o participante seguinte assume a sessão (`IReconnectionClient.TakeOverAsync`), os outros juntam-se a ele, e
+  um sucessor que não responde três vezes é saltado. Um anfitrião que volte depois encontra a sua sessão vazia.
+- Ninguém volta a comparar um código: o novo anfitrião deixa entrar os participantes cujas chaves o anfitrião anterior
+  indicou pelo canal protegido, e os participantes fixam a chave do novo anfitrião que o anterior indicou.
+- Os telemóveis seguem a sessão e passam a sua, mas não se oferecem para conduzir uma. Os navegadores não se oferecem
+  nem seguem (não voltam a ligar-se): numa passagem, é-lhes dito que a sessão terminou.
+
 ## Mostrar uma pasta
 
 - `GalleryFolder` (Media.Streaming) percorre a pasta escolhida sem seguir ligações: primeiro os ficheiros da pasta por

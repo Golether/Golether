@@ -8,4 +8,11 @@ namespace Golether.Session;
 /// <param name="Info">The participant.</param>
 /// <param name="Status">The latest status, or <see langword="null"/>.</param>
 /// <param name="IsLocal">Whether the entry is this device.</param>
-public sealed record ParticipantView(ParticipantInfo Info, ParticipantStatus? Status, bool IsLocal);
+public sealed record ParticipantView(ParticipantInfo Info, ParticipantStatus? Status, bool IsLocal)
+{
+    /// <summary>
+    /// Gets how many people (itself included) the participant can lead as the host, or 0 when it cannot become
+    /// the host. Known only on the host.
+    /// </summary>
+    public int HostLimit { get; init; }
+}

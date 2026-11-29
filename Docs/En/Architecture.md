@@ -195,6 +195,30 @@ and the rate `Rate`". Every node computes the needed position itself: `Position 
   `ParticipantReconnector` tries to come back eight times with pauses of 2, 3, 5, 10, 20 and 30 seconds; the host confirms
   the entry every time.
 
+## Changing hosts
+
+The host is the centre of the session: everybody is connected to it, it serves the file and holds the relay, the
+rendezvous room and the port on the router. So a new host does not take over rights only: the session moves to it.
+
+- `SuccessionRoster` on the host keeps the order in which the members joined (a device that comes back keeps its
+  place), the members another host vouched for, and the offers of the participants to lead (`HostCandidate`: how many
+  people its sessions hold, the addresses of its session port, the room it will hold on the rendezvous server of the
+  session). `HostSession.GetSuccession` makes the plan (`SuccessionPlan`) and sends it to everybody who follows.
+  A candidate leads `n` people when `n` is at most its limit (5 on a computer, 3 on a phone).
+- **Hand-over** (`HostSession.HandOverAsync`): the chosen participant opens its session (`SessionHosting` with its
+  session port, the rendezvous server and the signalling of the session and the room it offered), takes the members
+  with `HostSession.Vouch` and answers. The others get `move`, and `ParticipantReconnector.FollowAsync` brings them
+  there. The host leaves ("End" or closing the window) or comes to the new host as a participant (the menu of a tile).
+  The showing stops for everybody: the file was on the earlier host.
+- **Lost host**: `ParticipantReconnector.RunAsync` tries the host for 40 seconds, then goes through the plan: the
+  participant next in line takes the session over (`IReconnectionClient.TakeOverAsync`), the others join it, and a
+  successor that does not answer three times is passed over. A host that comes back after that finds its session
+  empty.
+- Nobody compares a code again: the new host lets in the members whose keys the earlier host named over the protected
+  channel, and the participants pin the key of the new host the earlier host named.
+- Phones follow the session and hand their own over, but do not offer to lead. Browsers neither offer nor follow
+  (they have no reconnection): at a hand-over they are told that the session ended.
+
 ## Showing a folder
 
 - `GalleryFolder` (Media.Streaming) walks the chosen folder without following links: the files of a folder first, in

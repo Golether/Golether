@@ -1,0 +1,27 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:controls="using:Golether.UI.Controls"
+        xmlns:loc="using:Golether.Client.Localization"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Golether.UI.Views.Dialogs.LeaveHostDialog"
+        Title="{loc:Loc Main.Leave.Confirm.Title}"
+        Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" Icon="/Assets/golether.ico">
+  <!--
+    The host leaves a session others are in: it can hand the session to one of them, so it goes on without the host,
+    or end it for everybody, as before. Cancel keeps the session.
+  -->
+  <DockPanel>
+    <controls:DialogHeader DockPanel.Dock="Top" Title="{loc:Loc Main.Leave.Confirm.Title}" />
+    <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="CancelButton" Classes="ghost" Content="{loc:Loc Common.Cancel}" Click="OnCancel" IsCancel="True" />
+        <Button x:Name="EndButton" Classes="danger" Content="{loc:Loc Main.Leave.EndForAll}" Click="OnEnd" />
+        <!-- A disabled button shows no tip, so the reason sits on a panel around it. -->
+        <Panel x:Name="HandOverHolder" Background="Transparent">
+          <Button x:Name="HandOverButton" Classes="accent" Content="{loc:Loc Main.Leave.HandOver}" Click="OnHandOver" IsDefault="True" />
+        </Panel>
+      </StackPanel>
+    </Border>
+    <TextBlock x:Name="MessageText" Margin="22,18,22,18" TextWrapping="Wrap" Classes="muted" Text="{loc:Loc Main.Leave.HostHandOverText}" />
+  </DockPanel>
+</Window>

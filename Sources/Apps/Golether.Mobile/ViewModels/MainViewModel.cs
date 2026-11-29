@@ -428,7 +428,21 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     /// Gets or sets a value indicating whether the user is asked to confirm leaving the session.
     /// </summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanHandOver))]
     public partial bool IsLeaveAsked { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the host can hand the session to a participant before leaving: somebody can
+    /// lead the others.
+    /// </summary>
+    public bool CanHandOver => IsHost && HandOverCandidates().Length > 0;
+
+    /// <summary>
+    /// Gets or sets the choice of the participant who becomes the host, or <see langword="null"/> while the host is
+    /// not choosing.
+    /// </summary>
+    [ObservableProperty]
+    public partial ChooseHostViewModel? HostChoice { get; set; }
 
     /// <summary>
     /// Gets or sets the frame in which the user places a chosen image as their picture, or <see langword="null"/>.
@@ -653,6 +667,10 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
         if (IsLeaveAsked)
         {
             IsLeaveAsked = false;
+        }
+        else if (HostChoice is not null)
+        {
+            HostChoice = null;
         }
         else if (Gallery.IsGridOpen)
         {
@@ -949,6 +967,56 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     /// </summary>
     [RelayCommand]
     private void CancelRemoval() => RemovalAsked = null;
+
+    /// <summary>
+    /// Opens the choice of the participant who becomes the host instead of leaving at once.
+    /// </summary>
+    [RelayCommand]
+    private void AskHandOver()
+    {
+        IsLeaveAsked = false;
+        HostChoice = new ChooseHostViewModel(HandOverCandidates());
+    }
+
+    /// <summary>
+    /// Hands the session to the participant the host chose and leaves; a failure keeps the session with the host.
+    /// </summary>
+    /// <returns>A task that completes when the session is in the hands of the participant.</returns>
+    [RelayCommand]
+    private async Task ConfirmHandOverAsync()
+    {
+        var chosen = HostChoice?.Chosen;
+        HostChoice = null;
+        if (chosen is not { } successor || _connection is not IHostConnection host)
+        {
+            return;
+        }
+
+        try
+        {
+            await host.HandOverAsync(successor, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            Error = ex.Message;
+            return;
+        }
+
+        await FinishAsync(null);
+    }
+
+    /// <summary>
+    /// Keeps the session in the hands of the host: it changed its mind.
+    /// </summary>
+    [RelayCommand]
+    private void CancelHandOver() => HostChoice = null;
+
+    /// <summary>
+    /// Gets the participants that can lead the others when the host leaves.
+    /// </summary>
+    /// <returns>The participants in the order of their tiles.</returns>
+    private ParticipantItemViewModel[] HandOverCandidates()
+        => Participants.Where(p => !p.IsLocal && p.HostLimit >= Participants.Count - 1).ToArray();
 
     /// <summary>
     /// Opens the screen of a new hosted session with what was chosen before forgotten.
@@ -1742,6 +1810,7 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
         IsMediaChangeOpen = false;
         Invitation = null;
         RemovalAsked = null;
+        HostChoice = null;
         _admissions.Clear();
         Media.Clear();
         if (IsFullScreen)

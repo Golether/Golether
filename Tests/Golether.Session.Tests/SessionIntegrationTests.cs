@@ -1706,6 +1706,10 @@ public sealed class SessionIntegrationTests : IAsyncLifetime
         }
 
         /// <inheritdoc />
+        public Task<bool> TakeOverAsync(ParticipantSession ended, HostCandidate self, SuccessionPlan plan, CancellationToken cancellationToken)
+            => Task.FromResult(false);
+
+        /// <inheritdoc />
         public void Report(string text) => Reports.Add(text);
     }
 

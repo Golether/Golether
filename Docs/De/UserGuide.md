@@ -265,6 +265,24 @@ anderen Gäste weiter: Entfernt wird die Person, nicht der Link. Öffnen Sie **E
 und schicken Sie den neuen Link dieser Person privat. Dieselbe Regel gilt für jemanden, den Sie im Fenster mit dem
 Prüfcode abgelehnt haben.
 
+### Gastgeber: die Sitzung an einen Teilnehmer übergeben
+
+Die Sitzung muss nicht enden, wenn Sie gehen. Wählen Sie im Menü der Kachel eines Teilnehmers (Rechtsklick) **Zum
+Gastgeber machen**: Der Teilnehmer wird Gastgeber, und Sie bleiben als Teilnehmer in der Sitzung. Wenn Sie **Beenden**
+drücken oder das Fenster schließen, während andere in der Sitzung sind, bietet Golether neben **Für alle beenden** auch
+**Gastgeber bestimmen** an. Wählen Sie den Teilnehmer in der Liste (der gewählte leuchtet türkis) und drücken Sie
+**Auswählen**: Die Sitzung geht mit dem neuen Gastgeber weiter, und Sie gehen. **Abbrechen** lässt die Sitzung bei
+Ihnen.
+
+Beim Wechsel des Gastgebers endet für alle, was gezeigt wird: Der neue Gastgeber zeigt seine eigenen Filme und Fotos,
+mit allem, was ein Gastgeber kann. Angeboten wird nur, wer alle führen kann: Ein Computer führt bis zu 5 Personen, ein
+Telefon bis zu 3. Teilnehmer im Browser oder mit einer älteren Version von Golether können nicht Gastgeber werden und
+werden beim Wechsel getrennt.
+
+Schließt sich die Anwendung des Gastgebers unerwartet oder bricht seine Verbindung ab, warten die Teilnehmer
+40 Sekunden auf ihn. Dann wird Gastgeber, wer von denen, die führen können, zuerst beigetreten ist, und die anderen
+wechseln von selbst zu ihm; niemand muss den Code erneut vergleichen.
+
 ### Start, Filmende und die Leertaste
 
 Wenn der Film endet, hält er bei allen auf dem letzten Bild an, und die Abspieltaste wird zu **Noch einmal ansehen**

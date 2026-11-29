@@ -26,10 +26,10 @@ names are in camelCase. H is the host, P a participant.
 
 | `$t` | Direction | Fields | Meaning |
 |---|---|---|---|
-| `hello` | P → H | `version`, `displayName`, `inviteToken`, `gallery`, `sasCommit` | the first message; `sasCommit` is the SHA-256 of the participant's random number for the verification code |
+| `hello` | P → H | `version`, `displayName`, `inviteToken`, `gallery`, `succession`, `sasCommit` | the first message; `sasCommit` is the SHA-256 of the participant's random number for the verification code; `succession` means it follows the session to another host |
 | `pending` | H → P | `sasNonce` | waiting for the host's decision; `sasNonce` is the host's random number for the code |
 | `sasReveal` | P → H | `nonce` | the participant's number itself, sent only after `pending`; the host checks it against `sasCommit` |
-| `welcome` | H → P | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket` | the participant is admitted; `relay` is the port and the credentials of the host's TURN, created for one session; `relayOverSession` means the host accepts TURN over `Relay` streams and no separate port is needed; `relayShared` means it also accepts all of them in one `RelayShared` stream; `reconnectTicket` is the ticket for coming back to this session without a new invitation |
+| `welcome` | H → P | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket`, `succession` | the participant is admitted; `relay` is the port and the credentials of the host's TURN, created for one session; `relayOverSession` means the host accepts TURN over `Relay` streams and no separate port is needed; `relayShared` means it also accepts all of them in one `RelayShared` stream; `reconnectTicket` is the ticket for coming back to this session without a new invitation; `succession` means the host takes `candidacy` |
 | `rejected` | H → P | `reason`, `message` | refusal, the connection is closed |
 | `ping` | P → H | `clientSendTime` | a clock probe (t0, µs) |
 | `pong` | H → P | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
@@ -46,6 +46,11 @@ names are in camelCase. H is the host, P a participant.
 | `gallery` | H → P | `catalogId`, `title`, `total`, `offset`, `items[]` | a page of a shown folder; an empty `catalogId` ends the showing |
 | `show` | P → H → all | `catalogId`, `index`, `version`, `sender` | the item on everybody's screen; the host numbers the decision and fills `sender` |
 | `thumb` | P → H → P | `catalogId`, `index`, `image` (JPEG, base64) | a request for a small picture (without `image`) and the answer |
+| `candidacy` | P → H | `maxParticipants`, `endpoints[]`, `room` | the participant offers to lead the session after the host: how many people its sessions hold, the addresses of its session port and the room it would hold on the rendezvous server of the session |
+| `succession` | H → P | `members[]`, `successors[]` | who would lead if the host vanished: the members in the order they joined (the host first) and the candidates in the same order |
+| `promote` | H → P | `members[]` | the host asks the participant to become the host now and to admit the listed members |
+| `promoted` | P → H | `accepted`, `endpoints[]`, `room` | the answer: its session is open and reached there, or it could not open one |
+| `move` | H → P | `host` (`peerId`, `displayName`, `maxParticipants`, `endpoints[]`, `room`) | the session moves to that host: the participant pins its key and comes there |
 | `bye` | any | `reason` | leaving; `reason` is always empty and is ignored by the receiver |
 
 `PlaybackState`: `state` (`0` paused, `1` playing), `position` (`hh:mm:ss.fffffff`), `referenceTime` (µs by the
@@ -131,6 +136,25 @@ connect without a token. A device the host removed or declined needs a token iss
 sends it in the `inviteToken` field of `hello`; the host compares the ticket with the one issued for that device in
 constant time and skips the invitation check. The host's confirmation is asked as for an ordinary entry. When the
 host removes a participant, the ticket is taken away.
+
+### Changing hosts
+
+A participant that follows the session to another host says so in `hello` (`succession`); a host that takes offers
+to lead says so in `welcome` (`succession`). Neither side sends the messages below to a side that did not say so: an
+earlier version takes an unknown `$t` for a broken connection. A browser sends no offer and does not follow.
+
+- **Plan.** The host sends `succession` whenever the members or the offers change. A candidate leads `n` people when
+  `maxParticipants` ≥ `n`; in the plan `n` is everybody but the host.
+- **Hand-over.** The host sends `promote` to the chosen participant and waits up to 20 s for `promoted`. With
+  `accepted` it sends `move` to everybody else who follows and closes its session; those who do not follow get `bye`.
+  A host that stays comes to the new host like the others.
+- **Entry.** The new host admits the members named in `promote` (on a takeover, in the plan) by their keys, without an
+  invitation and without asking its user; `hello` and the numbers of the code are exchanged as usual, the token is
+  not checked. The way to the new host is an invitation made from `move`: its key, its addresses and its room on the
+  rendezvous server the session used, with the same signalling.
+- **Lost host.** When the host has not come back for 40 s (the first five reconnection attempts), the participant
+  takes the plan: the candidate that is next opens its session; the others try each candidate three times (after 3, 5
+  and 8 s) and then go to the next one.
 
 ### A shown folder
 

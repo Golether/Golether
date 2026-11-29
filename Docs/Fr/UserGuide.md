@@ -263,6 +263,24 @@ valables pour vos autres invités : c'est la personne qui est retirée, pas le l
 **Renouveler l'invitation** et envoyez le nouveau lien à cette personne en privé. La même règle s'applique à quelqu'un que
 vous avez refusé dans la fenêtre du code de vérification.
 
+### Hôte : confier la séance à un participant
+
+La séance n'a pas à se terminer quand vous partez. Dans le menu de la vignette d'un participant (clic droit), choisissez
+**Désigner comme hôte** : le participant devient l'hôte, et vous restez dans la séance comme participant. Si vous
+appuyez sur **Terminer** ou fermez la fenêtre alors que d'autres sont dans la séance, Golether propose **Désigner un
+hôte** en plus de **Terminer pour tous**. Choisissez le participant dans la liste (celui que vous choisissez s'allume en
+turquoise) et appuyez sur **Choisir** : la séance continue avec le nouvel hôte, et vous partez. **Annuler** vous laisse
+la séance.
+
+Au changement d'hôte, ce qui est montré s'arrête pour tous : le nouvel hôte montre ses propres films et photos, avec
+tout ce que peut faire un hôte. Seul un participant capable de mener tout le monde est proposé : un ordinateur mène
+jusqu'à 5 personnes, un téléphone jusqu'à 3. Les participants dans un navigateur ou avec une version antérieure de
+Golether ne peuvent pas devenir l'hôte et sont déconnectés au changement.
+
+Si l'application de l'hôte se ferme de façon inattendue ou si sa connexion est perdue, les participants l'attendent
+40 secondes. Ensuite, celui qui a rejoint le premier parmi ceux qui peuvent mener devient l'hôte, et les autres
+passent à lui d'eux-mêmes ; personne n'a à comparer de nouveau le code.
+
 ### Départ, fin du film et barre d'espace
 
 Quand le film se termine, il s'arrête sur la dernière image chez tout le monde et le bouton de lecture devient **Revoir**

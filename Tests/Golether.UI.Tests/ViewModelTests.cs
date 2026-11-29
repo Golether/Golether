@@ -125,7 +125,7 @@ public sealed class ViewModelTests
         Assert.Equal(IndicatorLevel.Warning, viewModel.Participants[1].PingLevel);
         Assert.Equal("−180 мс", viewModel.Participants[1].DriftText);
         Assert.Equal(0.5, viewModel.Participants[1].TimelineFraction!.Value, 3);
-        Assert.Equal("Синхронно · Δ ≤ 180 мс", viewModel.SyncText);
+        Assert.Equal("Синхронно · Δ 180 мс", viewModel.SyncText);
         Assert.Equal(7200, viewModel.DurationSeconds);
         Assert.Equal("1:00:00", viewModel.PositionText);
         Assert.Contains("64", viewModel.MediaCaption, StringComparison.Ordinal);
@@ -146,7 +146,7 @@ public sealed class ViewModelTests
 
         _session.GetSnapshot().Returns(Snapshot(PlayState.Playing, TimeSpan.FromMilliseconds(-180)));
         viewModel.Refresh();
-        Assert.Equal("Синхронно · Δ ≤ 180 мс", viewModel.SyncText);
+        Assert.Equal("Синхронно · Δ 180 мс", viewModel.SyncText);
     }
 
     /// <summary>
@@ -201,14 +201,14 @@ public sealed class ViewModelTests
     }
 
     /// <summary>
-    /// "End" asks first: the host hears that the others lose what is shown, a participant that the way back stays
-    /// open; nothing is left without a yes.
+    /// "End" asks first: the host alone hears that the session ends, a participant that the way back stays open;
+    /// nothing is left without a yes.
     /// </summary>
     /// <returns>A task that completes when the test is done.</returns>
     [Fact]
     public async Task EndSession_AsksFirst()
     {
-        _session.GetSnapshot().Returns(Snapshot(PlayState.Paused, TimeSpan.Zero));
+        _session.GetSnapshot().Returns(Snapshot(PlayState.Paused, TimeSpan.Zero) with { Participants = [Local()] });
         var viewModel = CreateViewModel();
         viewModel.Refresh();
 
@@ -218,6 +218,7 @@ public sealed class ViewModelTests
             Golether.Localization.Texts.Get("Main.Leave.Confirm.Title"),
             Golether.Localization.Texts.Get("Main.Leave.Confirm.HostText"),
             Golether.Localization.Texts.Get("Main.Leave.Confirm.Accept"));
+        await _dialogs.DidNotReceiveWithAnyArgs().AskLeaveAsHostAsync(default);
         await _session.DidNotReceive().LeaveAsync();
 
         _session.GetSnapshot().Returns(Snapshot(PlayState.Paused, TimeSpan.Zero) with { IsHost = false });
@@ -227,6 +228,77 @@ public sealed class ViewModelTests
         await viewModel.EndSessionCommand.ExecuteAsync(null);
         await _dialogs.Received(1).ConfirmAsync(Arg.Any<string>(), Golether.Localization.Texts.Get("Main.Leave.Confirm.ParticipantText"), Arg.Any<string>());
         await _session.Received(1).LeaveAsync();
+    }
+
+    /// <summary>
+    /// A host leaving a session others are in chooses: stay, end it for everybody, or hand it to a participant that
+    /// can lead the others; the hand-over is offered only when somebody can lead.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task EndSession_HostWithOthersChoosesWhatBecomesOfTheSession()
+    {
+        _session.GetSnapshot().Returns(Snapshot(PlayState.Paused, TimeSpan.Zero));
+        var viewModel = CreateViewModel();
+        viewModel.Refresh();
+
+        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.Stay);
+        await viewModel.EndSessionCommand.ExecuteAsync(null);
+        await _dialogs.Received(1).AskLeaveAsHostAsync(false);
+        await _session.DidNotReceive().LeaveAsync();
+
+        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.EndForAll);
+        await viewModel.EndSessionCommand.ExecuteAsync(null);
+        await _session.Received(1).LeaveAsync();
+        await _session.DidNotReceiveWithAnyArgs().HandOverAsync(default, default, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// The host hands the session to the participant it chose and leaves; a host that chose nobody keeps the session.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task EndSession_HandsTheSessionToTheChosenParticipant()
+    {
+        var snapshot = Snapshot(PlayState.Paused, TimeSpan.Zero);
+        _session.GetSnapshot().Returns(snapshot with { Participants = [snapshot.Participants[0], snapshot.Participants[1] with { HostLimit = 5 }] });
+        var viewModel = CreateViewModel();
+        viewModel.Refresh();
+        Assert.True(viewModel.Participants.Single(p => p.PeerId == _guest).CanBecomeHost);
+        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.HandOver);
+
+        _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs((PeerId?)null);
+        await viewModel.EndSessionCommand.ExecuteAsync(null);
+        await _dialogs.Received(1).AskLeaveAsHostAsync(true);
+        await _session.DidNotReceiveWithAnyArgs().HandOverAsync(default, default, TestContext.Current.CancellationToken);
+        await _session.DidNotReceive().LeaveAsync();
+
+        _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs(_guest);
+        await viewModel.EndSessionCommand.ExecuteAsync(null);
+        await _dialogs.Received().ChooseHostAsync(Arg.Is<ChooseHostViewModel>(c => c.Candidates.Single().PeerId == _guest && !c.CanChoose));
+        await _session.Received(1).HandOverAsync(_guest, false, Arg.Any<CancellationToken>());
+        await _session.Received(1).LeaveAsync();
+    }
+
+    /// <summary>
+    /// A hand-over that fails keeps the session with the host, and the host learns why.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task EndSession_FailedHandOverKeepsTheSession()
+    {
+        var snapshot = Snapshot(PlayState.Paused, TimeSpan.Zero);
+        _session.GetSnapshot().Returns(snapshot with { Participants = [snapshot.Participants[0], snapshot.Participants[1] with { HostLimit = 5 }] });
+        _session.HandOverAsync(default, default, TestContext.Current.CancellationToken).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("нет ответа")));
+        var viewModel = CreateViewModel();
+        viewModel.Refresh();
+        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.HandOver);
+        _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs(_guest);
+
+        await viewModel.EndSessionCommand.ExecuteAsync(null);
+
+        await _dialogs.Received(1).ShowErrorAsync(Golether.Localization.Texts.Get("Main.Error.HandOverFailed"), "нет ответа");
+        await _session.DidNotReceive().LeaveAsync();
     }
 
     /// <summary>

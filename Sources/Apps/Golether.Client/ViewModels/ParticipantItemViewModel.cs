@@ -19,13 +19,16 @@ public sealed partial class ParticipantItemViewModel : ObservableObject
     /// <param name="switchOff">Switches devices of the participant off (microphone, camera); used by the host.</param>
     /// <param name="voiceVolumeChanged">Applies and stores the local volume of the participant's voice (percent).</param>
     /// <param name="remove">Removes the participant from the session after asking the host; used by the host.</param>
+    /// <param name="makeHost">Hands the session to the participant after asking the host; used by the host.</param>
     public ParticipantItemViewModel(
         PeerId peerId,
         Func<PeerId, bool, bool, Task>? switchOff = null,
         Action<PeerId, double>? voiceVolumeChanged = null,
-        Func<PeerId, Task>? remove = null)
+        Func<PeerId, Task>? remove = null,
+        Func<PeerId, Task>? makeHost = null)
     {
         _remove = remove;
+        _makeHost = makeHost;
         _switchOff = switchOff;
         _voiceVolumeChanged = voiceVolumeChanged;
         PeerId = peerId;
@@ -41,6 +44,11 @@ public sealed partial class ParticipantItemViewModel : ObservableObject
     /// Removes the participant from the session, or <see langword="null"/>.
     /// </summary>
     private readonly Func<PeerId, Task>? _remove;
+
+    /// <summary>
+    /// Hands the session to the participant, or <see langword="null"/>.
+    /// </summary>
+    private readonly Func<PeerId, Task>? _makeHost;
 
     /// <summary>
     /// Applies the voice volume, or <see langword="null"/>.
@@ -68,6 +76,19 @@ public sealed partial class ParticipantItemViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     public partial bool CanModerate { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether this device hosts the session and may hand it to the participant: the
+    /// participant can lead everybody, this device included.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool CanBecomeHost { get; set; }
+
+    /// <summary>
+    /// Gets how many people (itself included) the participant can lead as the host, or 0 when it cannot become the
+    /// host. Known only on the host.
+    /// </summary>
+    public int HostLimit { get; private set; }
 
     /// <summary>
     /// The loudest a voice is played: the original level. Above it the voice only starts to clip.
@@ -352,6 +373,15 @@ public sealed partial class ParticipantItemViewModel : ObservableObject
     private Task RemoveAsync() => _remove?.Invoke(PeerId) ?? Task.CompletedTask;
 
     /// <summary>
+    /// Hands the session to the participant; the host is asked first. The showing stops for everybody, and this
+    /// device stays as a participant.
+    /// </summary>
+    /// <returns>A task that completes when the session is in the hands of the participant or the host changed their
+    /// mind.</returns>
+    [RelayCommand]
+    private Task MakeHostAsync() => _makeHost?.Invoke(PeerId) ?? Task.CompletedTask;
+
+    /// <summary>
     /// Checks whether the microphone can be switched off.
     /// </summary>
     /// <returns><see langword="true"/> while it is on.</returns>
@@ -374,6 +404,7 @@ public sealed partial class ParticipantItemViewModel : ObservableObject
         Name = view.Info.DisplayName;
         Initial = Name.Length > 0 ? char.ToUpperInvariant(Name[0]).ToString() : "?";
         IsLocal = view.IsLocal;
+        HostLimit = view.HostLimit;
         RoleText = Texts.Get((view.Info.IsHost, view.IsLocal) switch
         {
             (true, true) => "Participant.Role.HostYou",

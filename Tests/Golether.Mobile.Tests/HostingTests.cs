@@ -1,4 +1,5 @@
 using NSubstitute;
+using Golether.Client.ViewModels;
 using Golether.Core.Data.Enums;
 using Golether.Core.Enums;
 using Golether.Core.Identity;
@@ -217,6 +218,39 @@ public sealed class HostingTests : IDisposable
 
         Assert.Equal([_guest], _services.Host.Removed);
         Assert.Null(_model.RemovalAsked);
+    }
+
+    /// <summary>
+    /// The host that leaves may hand the session to a guest that can lead the others: the guest is chosen in a list,
+    /// nothing is chosen before a pick, and the phone leaves once the session is handed over.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task Leave_HandsTheSessionToTheChosenGuest()
+    {
+        await StartHostingAsync(film: "/opened/1/Film.mkv");
+        Assert.False(_model.CanHandOver);
+
+        var snapshot = Snapshot();
+        _services.Host.Snapshot = snapshot with { Participants = [snapshot.Participants[0], snapshot.Participants[1] with { HostLimit = 5 }] };
+        _services.Host.RaiseChanged();
+        _model.AskLeaveCommand.Execute(null);
+        Assert.True(_model.CanHandOver);
+
+        _model.AskHandOverCommand.Execute(null);
+        Assert.False(_model.IsLeaveAsked);
+        var choice = Assert.IsType<ChooseHostViewModel>(_model.HostChoice);
+        Assert.False(choice.CanChoose);
+        _model.CancelHandOverCommand.Execute(null);
+        Assert.Null(_model.HostChoice);
+        Assert.Empty(_services.Host.HandedTo);
+
+        _model.AskHandOverCommand.Execute(null);
+        _model.HostChoice!.Selected = _model.HostChoice.Candidates.Single();
+        await _model.ConfirmHandOverCommand.ExecuteAsync(null);
+
+        Assert.Equal([_guest], _services.Host.HandedTo);
+        Assert.True(_services.Host.IsDisposed);
     }
 
     /// <summary>

@@ -59,4 +59,13 @@ public interface IHostConnection : ISessionConnection
     /// <param name="peerId">The participant.</param>
     /// <returns>A task that completes when the participant was removed.</returns>
     Task RemoveParticipantAsync(PeerId peerId);
+
+    /// <summary>
+    /// Hands the session to a participant before this phone leaves it: the participant opens its session, the others
+    /// go there, and the showing stops. The caller then closes this connection.
+    /// </summary>
+    /// <param name="successor">The participant that becomes the host.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the session is in the hands of the participant.</returns>
+    Task HandOverAsync(PeerId successor, CancellationToken cancellationToken);
 }

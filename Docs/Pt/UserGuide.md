@@ -258,6 +258,23 @@ deixam entrar. Os convites anteriores continuam a funcionar para os seus outros 
 não a ligação. Abra **Convidar**, prima **Renovar convite** e envie a nova ligação a essa pessoa em privado. A mesma regra
 aplica-se a alguém que recusou na janela do código de verificação.
 
+### Anfitrião: passar a sessão a um participante
+
+A sessão não tem de terminar quando sai. No menu do mosaico de um participante (clique direito) escolha **Nomear
+anfitrião**: o participante passa a ser o anfitrião e você fica na sessão como participante. Se premir **Terminar** ou
+fechar a janela enquanto houver outros na sessão, o Golether oferece **Nomear anfitrião** além de **Terminar para
+todos**. Escolha o participante na lista (o escolhido acende-se em turquesa) e prima **Escolher**: a sessão continua
+com o novo anfitrião e você sai. **Cancelar** deixa a sessão consigo.
+
+Na troca de anfitrião, o que está a ser mostrado para para todos: o novo anfitrião mostra os seus próprios filmes e
+fotografias, com tudo o que um anfitrião pode fazer. Só é oferecido quem consegue conduzir todos: um computador conduz
+até 5 pessoas, um telemóvel até 3. Os participantes num navegador ou com uma versão anterior do Golether não podem ser
+anfitriões e são desligados na troca.
+
+Se a aplicação do anfitrião fechar inesperadamente ou a ligação dele se perder, os participantes esperam por ele
+40 segundos. Depois passa a anfitrião quem entrou primeiro de entre os que podem conduzir, e os outros passam para ele
+sozinhos; ninguém tem de voltar a comparar o código.
+
 ### Início, fim do filme e a barra de espaço
 
 Quando o filme termina, para na última imagem para todos e o botão de reproduzir passa a **Ver outra vez** (uma seta

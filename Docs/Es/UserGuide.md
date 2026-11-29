@@ -259,6 +259,23 @@ reconexión automática lo dejan entrar. Las invitaciones anteriores siguen func
 expulsa a la persona, no el enlace. Abre **Invitar**, pulsa **Renovar invitación** y envía el enlace nuevo a esa persona
 en privado. La misma regla vale para alguien a quien rechazaste en la ventana del código de verificación.
 
+### Anfitrión: ceder la sesión a un participante
+
+La sesión no tiene por qué terminar cuando te vas. En el menú del recuadro de un participante (clic derecho) elige
+**Nombrar anfitrión**: el participante pasa a ser el anfitrión y tú sigues en la sesión como participante. Si pulsas
+**Terminar** o cierras la ventana mientras hay otros en la sesión, Golether ofrece **Nombrar anfitrión** además de
+**Terminar para todos**. Elige al participante en la lista (el elegido se ilumina en turquesa) y pulsa **Elegir**: la
+sesión sigue con el nuevo anfitrión y tú sales. **Cancelar** deja la sesión contigo.
+
+Al cambiar de anfitrión, lo que se muestra se detiene para todos: el nuevo anfitrión muestra sus propias películas y
+fotos, con todo lo que puede hacer un anfitrión. Solo se ofrece a quien puede llevar a todos: un ordenador lleva hasta
+5 personas y un teléfono hasta 3. Los participantes en un navegador o con una versión anterior de Golether no pueden
+ser anfitriones y se desconectan en el cambio.
+
+Si la aplicación del anfitrión se cierra de forma inesperada o se pierde su conexión, los participantes lo esperan
+40 segundos. Después pasa a ser anfitrión quien se unió primero de entre los que pueden llevar la sesión, y los demás
+se pasan a él solos; nadie tiene que volver a comparar el código.
+
 ### Inicio, final de la película y la barra espaciadora
 
 Cuando la película termina, se detiene en el último fotograma para todos y el botón de reproducir se convierte en **Ver

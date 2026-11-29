@@ -252,6 +252,23 @@ reconnection let them in. The earlier invitations still work for your other gues
 not the link. Open **Invite**, press **Renew invitation** and send the new link to that person privately. The same rule
 applies to somebody you refused in the window with the verification code.
 
+### Host: hand the session to a participant
+
+The session need not end when you leave. In the menu of a participant's tile (right click) choose **Appoint as
+host**: the participant becomes the host, and you stay in the session as a participant. When you press **End** or
+close the window while others are in the session, Golether offers **Appoint a host** besides **End for everyone**.
+Pick the participant in the list (the one you picked is lit in teal) and press **Choose**: the session goes on with
+the new host, and you leave. **Cancel** keeps the session with you.
+
+At the change of host what is shown stops for everybody: the new host shows their own films and photos, with
+everything a host can do. Only a participant who can lead everybody is offered: a computer leads up to 5 people, a
+phone up to 3. Participants in a browser or with an earlier version of Golether cannot become the host and are
+disconnected at the change.
+
+If the application of the host closes unexpectedly or its connection is lost, the participants wait for the host for
+40 seconds. Then the one who joined first among those who can lead becomes the host, and the others go over to them by
+themselves; nobody has to compare the code again.
+
 ### Start, end of the film and the space bar
 
 When the film ends, it stops on the last frame for everybody and the play button turns into **Watch again** (a

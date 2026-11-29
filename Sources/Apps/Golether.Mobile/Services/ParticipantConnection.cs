@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Golether.Core.Data.Enums;
+using Golether.Core.Session;
 using Golether.Core.Time;
 using Golether.Localization;
 using Golether.Media.Conference;
@@ -187,6 +188,10 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
     }
 
     /// <inheritdoc />
+    Task<bool> IReconnectionClient.TakeOverAsync(ParticipantSession ended, HostCandidate self, SuccessionPlan plan, CancellationToken cancellationToken)
+        => Task.FromResult(false);
+
+    /// <inheritdoc />
     void IReconnectionClient.Report(string text)
     {
         ReconnectMessage = text;
@@ -214,7 +219,11 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
             _services.LoggerFactory,
             _conference,
             new RendezvousPeerConnector(connector, new RendezvousDialer()),
-            _signalConnector);
+            _signalConnector)
+        {
+            // The phone follows the session to another host; it does not offer to lead one itself.
+            FollowsMoves = true,
+        };
 
         session.Changed += (_, _) => OnSessionChanged(session);
         session.AvatarReceived += (_, update) => AvatarReceived?.Invoke(this, update);
@@ -293,7 +302,9 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
             var logger = _services.LoggerFactory.CreateLogger<ParticipantReconnector>();
             var reconnector = new ParticipantReconnector(this, TimeProvider.System, logger);
             _reconnector = reconnector;
-            var restored = await reconnector.RunAsync(ended, cancellation.Token);
+            var restored = ended.MovedTo is { } target
+                ? await reconnector.FollowAsync(ended, SuccessionInvites.For(target, ended.GetSnapshot().SessionName, ended.Invitation?.Rendezvous, ended.Invitation?.Signal, TimeProvider.System.GetUtcNow()), cancellation.Token)
+                : await reconnector.RunAsync(ended, cancellation.Token);
             _failure = restored ? null : Texts.Get("Session.Reconnect.Failed");
         }
         catch (OperationCanceledException)

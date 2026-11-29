@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using Microsoft.Extensions.Logging;
+using Golether.Client.Localization;
 using Golether.Localization;
 using Golether.UI.Services;
 using Golether.UI.Views;
@@ -33,7 +34,11 @@ public sealed class App : Application
     private readonly List<string[]> _waiting = [];
 
     /// <inheritdoc />
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        ControlTexts.Attach(Resources, Texts.Localizer);
+    }
 
     /// <inheritdoc />
     public override void OnFrameworkInitializationCompleted()

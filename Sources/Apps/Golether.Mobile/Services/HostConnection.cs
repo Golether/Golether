@@ -185,6 +185,10 @@ public sealed class HostConnection : IHostConnection
     public Task RemoveParticipantAsync(PeerId peerId) => Session.RemoveParticipantAsync(peerId);
 
     /// <inheritdoc />
+    public Task HandOverAsync(PeerId successor, CancellationToken cancellationToken)
+        => Session.HandOverAsync(successor, hostStays: false, cancellationToken);
+
+    /// <inheritdoc />
     public SessionSnapshot? GetSnapshot() => _hosting?.Session.GetSnapshot();
 
     /// <inheritdoc />

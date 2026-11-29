@@ -17,7 +17,6 @@ using Golether.Core.Configuration;
 using Golether.Core.Data.Enums;
 using Golether.Core.Enums;
 using Golether.Core.Identity;
-using Golether.Core.Session;
 using Golether.Localization;
 using Golether.Security.Invites;
 using Golether.Session;
@@ -1174,31 +1173,7 @@ internal sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        var drifts = snapshot.Participants.Select(p => p.Status).OfType<ParticipantStatus>().Where(s => s.Position is not null).ToArray();
-        if (drifts.Length == 0 || snapshot.Playback?.State != PlayState.Playing)
-        {
-            SyncText = Texts.Get(snapshot.Playback?.State == PlayState.Playing ? "Main.Sync.Syncing" : IsEnded ? "Main.Sync.Ended" : "Main.Sync.Paused");
-            SyncLevel = IndicatorLevel.Neutral;
-            return;
-        }
-
-        // Alone there is nobody to be in sync with: the drift of this player from the clock of the session is its own
-        // business, and the sync engine evens it out.
-        if (!snapshot.Participants.Any(p => !p.IsLocal && p.Status?.Position is not null))
-        {
-            SyncText = Texts.Get("Main.Sync.Playing");
-            SyncLevel = IndicatorLevel.Good;
-            return;
-        }
-
-        var worst = drifts.Max(s => s.Drift.Duration());
-        SyncText = Texts.Format("Main.Sync.InSync", Texts.Format("Format.Milliseconds", (int)worst.TotalMilliseconds));
-        SyncLevel = DisplayFormat.DriftLevel(worst);
-        if (drifts.Any(s => s.IsBuffering))
-        {
-            SyncText = Texts.Get("Main.Sync.SomeoneBuffering");
-            SyncLevel = IndicatorLevel.Warning;
-        }
+        (SyncText, SyncLevel) = SyncIndicator.Describe(snapshot, snapshot.IsHost, IsEnded);
     }
 
     /// <summary>

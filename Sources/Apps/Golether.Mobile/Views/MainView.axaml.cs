@@ -271,7 +271,7 @@ public sealed partial class MainView : UserControl
         foreach (var sheet in new[]
         {
             TracksSheet, ReactionsSheet, PersonSheet, PictureSheet, AvatarSheet, LeaveSheet, LanguageSheet,
-            InviteSheet, AdmissionSheet, RemoveSheet, MediaSheet,
+            InviteSheet, AdmissionSheet, RemoveSheet, MediaSheet, HostChoiceSheet,
         })
         {
             sheet.Closed += OnSheetClosed;
@@ -282,6 +282,7 @@ public sealed partial class MainView : UserControl
         AdmissionSheet.Closed += OnHostSheetClosed;
         RemoveSheet.Closed += OnHostSheetClosed;
         MediaSheet.Closed += OnHostSheetClosed;
+        HostChoiceSheet.Closed += OnHostSheetClosed;
         AvatarSheet.Closed += OnAvatarSheetClosed;
         AvatarCrop.GestureRecognizers.Add(new PinchGestureRecognizer());
         AvatarCrop.AddHandler(PinchEvent, OnAvatarPinch);
@@ -739,6 +740,11 @@ public sealed partial class MainView : UserControl
         else if (ReferenceEquals(sender, MediaSheet))
         {
             model.IsMediaChangeOpen = false;
+        }
+        else if (ReferenceEquals(sender, HostChoiceSheet))
+        {
+            // Swept away: the host keeps the session.
+            model.HostChoice = null;
         }
     }
 
@@ -1275,6 +1281,9 @@ public sealed partial class MainView : UserControl
                 break;
             case nameof(MainViewModel.IsMediaChangeOpen):
                 Follow(MediaSheet, host.IsMediaChangeOpen);
+                break;
+            case nameof(MainViewModel.HostChoice):
+                Follow(HostChoiceSheet, host.HostChoice is not null);
                 break;
         }
     }

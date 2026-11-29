@@ -34,7 +34,17 @@
           <DockPanel Grid.Column="1">
             <!-- When the page is narrow the actions fold into the "more" button. -->
             <desktop:OverflowPanel Classes="actions" DockPanel.Dock="Right" Spacing="8" VerticalAlignment="Center">
-              <Border Classes="chip" IsVisible="{Binding IsInSession}">
+              <!--
+                The synchronization of this player with the host; the host itself is the source everybody follows and
+                does not see it: the drift of each participant is on their tile.
+              -->
+              <Border Classes="chip">
+                <Border.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsInSession" />
+                    <Binding Path="!IsHost" />
+                  </MultiBinding>
+                </Border.IsVisible>
                 <TextBlock Text="{Binding SyncText}" Foreground="{Binding SyncLevel, Converter={x:Static desktop:IndicatorLevelBrushConverter.Instance}}" />
               </Border>
               <Border Classes="chip secure" IsVisible="{Binding IsInSession}" ToolTip.Tip="{Binding SecurityText}">

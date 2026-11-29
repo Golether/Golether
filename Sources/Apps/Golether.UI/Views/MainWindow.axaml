@@ -73,9 +73,17 @@
             <controls:OverflowPanel x:Name="TopActions" DockPanel.Dock="Right" Spacing="8" ReservedWidth="160" VerticalAlignment="Center">
               <!--
                 The states of the session look like the buttons beside them (the same height and corners), only
-                without a frame of their own: the playback state is told by the coloured dot.
+                without a frame of their own: the playback state is told by the coloured dot. The host does not see
+                the synchronization: it is the source everybody follows, and the drift of each participant is on
+                their tile.
               -->
-              <Border Classes="status" IsVisible="{Binding IsInSession}">
+              <Border Classes="status">
+                <Border.IsVisible>
+                  <MultiBinding Converter="{x:Static BoolConverters.And}">
+                    <Binding Path="IsInSession" />
+                    <Binding Path="!IsHost" />
+                  </MultiBinding>
+                </Border.IsVisible>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                   <Ellipse Width="8" Height="8" VerticalAlignment="Center"
                            Fill="{Binding SyncLevel, Converter={x:Static controls:IndicatorLevelBrushConverter.Instance}}" />
@@ -970,6 +978,11 @@
                             <Separator />
                             <!-- The picture of the participant in a window of its own, to look at it larger. -->
                             <MenuItem Header="{loc:Loc Main.Participant.PopOut}" Click="OnPopOutParticipant" />
+                            <!--
+                              Only the host sees it, and only for a participant that can lead everybody: the host hands
+                              the session over and stays as a participant; the showing stops for everybody.
+                            -->
+                            <MenuItem Header="{loc:Loc Main.Participant.MakeHost}" Command="{Binding MakeHostCommand}" IsVisible="{Binding CanBecomeHost}" />
                             <Separator IsVisible="{Binding CanModerate}" />
                             <MenuItem Header="{loc:Loc Main.Moderation.Microphone}" Command="{Binding SwitchOffMicrophoneCommand}" IsVisible="{Binding CanModerate}">
                               <MenuItem.Icon>

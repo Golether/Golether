@@ -5,6 +5,7 @@ using Golether.Core.Data.Enums;
 using Golether.Core.Data.Stores;
 using Golether.Core.Identity;
 using Golether.Core.Networking;
+using Golether.Core.Session;
 using Golether.Core.Time;
 using Golether.Localization;
 using Golether.Media.Conference;
@@ -136,6 +137,16 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
     private CancellationTokenSource? _reconnecting;
 
     /// <summary>
+    /// How many times the host that handed the session over and stays tries to join the new host.
+    /// </summary>
+    private const int HANDOVER_JOIN_ATTEMPTS = 3;
+
+    /// <summary>
+    /// The wait between those attempts.
+    /// </summary>
+    private static readonly TimeSpan _handOverRetry = TimeSpan.FromSeconds(1);
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="SessionService"/> class.
     /// </summary>
     /// <param name="identity">The local device.</param>
@@ -244,7 +255,65 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
             ? await pages.FindSignalAsync(cancellationToken).ConfigureAwait(false)
             : null;
 
-        var hosting = SessionHosting.Create(new HostingSetup
+        var hosting = CreateHosting(sessionName, displayName, port, rendezvous, signal);
+        Attach(hosting);
+        _hosting = hosting;
+        hosting.Start();
+        if (rendezvous is null && mode == RendezvousMode.Automatic)
+        {
+            // The session works without the server; the host learns why guests from other networks may not get in.
+            EventRaised?.Invoke(this, new SessionEvent(_timeProvider.GetLocalNow(), null, Texts.Get("Session.Rendezvous.NotFound")));
+        }
+
+        ReportFirewall();
+    }
+
+    /// <inheritdoc />
+    public int HostPort { get; set; } = TlsTransportOptions.DEFAULT_PORT;
+
+    /// <inheritdoc />
+    public async Task HandOverAsync(PeerId successor, bool hostStays, CancellationToken cancellationToken)
+    {
+        var hosting = _hosting ?? throw new InvalidOperationException(Texts.Get("Session.Error.OnlyHostModerates"));
+        var session = hosting.Session;
+        var target = await session.HandOverAsync(successor, hostStays, cancellationToken).ConfigureAwait(false);
+        var invite = SuccessionInvites.For(target, session.SessionName, session.Rendezvous, session.Signal, _timeProvider.GetUtcNow());
+        var name = session.DisplayName;
+
+        // The participants that cannot follow are told that the session ended; the others are on their way already.
+        await LeaveAsync().ConfigureAwait(false);
+        if (!hostStays)
+        {
+            return;
+        }
+
+        // The new host has just opened its session: a moment may pass before it takes the first connection.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await JoinAsync(invite, name, returning: true, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+            catch (SessionJoinException) when (attempt < HANDOVER_JOIN_ATTEMPTS)
+            {
+                await Task.Delay(_handOverRetry, _timeProvider, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Creates a hosted session of this device, not started yet.
+    /// </summary>
+    /// <param name="sessionName">The name of the session.</param>
+    /// <param name="displayName">The name of the host.</param>
+    /// <param name="port">The port to listen on.</param>
+    /// <param name="rendezvous">The rendezvous server and room, or <see langword="null"/>.</param>
+    /// <param name="signal">The signalling for browsers, or <see langword="null"/>.</param>
+    /// <returns>The session with its listener open.</returns>
+    /// <exception cref="InvalidOperationException">The port is busy.</exception>
+    private SessionHosting CreateHosting(string sessionName, string displayName, int port, RendezvousPoint? rendezvous, Uri? signal)
+        => SessionHosting.Create(new HostingSetup
         {
             Identity = _identity,
             Prompt = _prompt,
@@ -262,20 +331,127 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
             GalleryDirectory = _galleryDirectory,
             Rendezvous = rendezvous,
             PortMapper = OpenRouterPort ? _portMapper : null,
-            Signal = signal,
+            Signal = rendezvous is null ? null : signal,
             DataLinks = _dataLinks?.Invoke(),
         });
-        Attach(hosting.Session);
-        hosting.EventRaised += (_, e) => EventRaised?.Invoke(this, e);
-        _hosting = hosting;
-        hosting.Start();
-        if (rendezvous is null && mode == RendezvousMode.Automatic)
+
+    /// <summary>
+    /// Creates the session this participant opens when it becomes the host of the session it is in: the same name,
+    /// the rendezvous server and signalling the session used, with the room it offered.
+    /// </summary>
+    /// <param name="session">The session of this participant.</param>
+    /// <param name="room">The room it offered.</param>
+    /// <param name="members">The members who will come.</param>
+    /// <returns>The session with its listener open, not started yet.</returns>
+    /// <exception cref="InvalidOperationException">The port is busy.</exception>
+    private SessionHosting CreateSuccessorHosting(ParticipantSession session, string? room, IReadOnlyList<ParticipantInfo> members)
+    {
+        var invitation = session.Invitation;
+        var rendezvous = invitation?.Rendezvous is { } point && RendezvousPoint.IsValidRoom(room) ? new RendezvousPoint(point.Server, room) : null;
+        var hosting = CreateHosting(session.GetSnapshot().SessionName, _joinName, HostPort, rendezvous, invitation?.Signal);
+        hosting.Session.Vouch(members);
+        return hosting;
+    }
+
+    /// <summary>
+    /// Becomes the host because the host asked: opens the session, tells the host how it is reached and takes the
+    /// place of the participant session. A session that cannot be opened is a refusal the host learns about.
+    /// </summary>
+    /// <param name="session">The session of this participant.</param>
+    /// <param name="request">What the host asked.</param>
+    /// <returns>A task that completes when this device hosts the session or refused.</returns>
+    private async Task PromoteAsync(ParticipantSession session, PromotionRequest request)
+    {
+        var log = _loggerFactory.CreateLogger<SessionService>();
+        SessionHosting? hosting = null;
+        try
         {
-            // The session works without the server; the host learns why guests from other networks may not get in.
-            EventRaised?.Invoke(this, new SessionEvent(_timeProvider.GetLocalNow(), null, Texts.Get("Session.Rendezvous.NotFound")));
+            if (!ReferenceEquals(_participant, session))
+            {
+                throw new InvalidOperationException("The session asked to lead is not the current one.");
+            }
+
+            hosting = CreateSuccessorHosting(session, session.Candidacy?.Room, request.Members);
+            var invite = hosting.CreateInvite([], TimeSpan.FromHours(1));
+            await session.AnswerPromotionAsync(invite.Endpoints, hosting.Session.Rendezvous?.Room, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
+        {
+            log.LogWarning("The session was not taken over: {Reason}", ex.Message);
+            if (hosting is not null)
+            {
+                await ReleaseAsync(hosting).ConfigureAwait(false);
+            }
+
+            await AnswerRefusalAsync(session).ConfigureAwait(false);
+            EventRaised?.Invoke(this, new SessionEvent(_timeProvider.GetLocalNow(), null, Texts.Format("Session.Error.TakeOverFailed", ex.Message)));
+            return;
+        }
+
+        await SwitchToHostAsync(session, hosting).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Tells the host that this device cannot lead; the connection may be gone already.
+    /// </summary>
+    /// <param name="session">The session of this participant.</param>
+    /// <returns>A task that completes when the answer was sent or could not be.</returns>
+    private static async Task AnswerRefusalAsync(ParticipantSession session)
+    {
+        try
+        {
+            await session.AnswerPromotionAsync(null, null, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        {
+            // The host waits for its answer only so long, and learns the same from the silence.
+        }
+    }
+
+    /// <summary>
+    /// Puts the session this device opened as the host in the place of its participant session.
+    /// </summary>
+    /// <param name="session">The participant session that ends.</param>
+    /// <param name="hosting">The opened session, not started yet.</param>
+    /// <returns><see langword="false"/> when the user left meanwhile and the opened session was closed.</returns>
+    private async Task<bool> SwitchToHostAsync(ParticipantSession session, SessionHosting hosting)
+    {
+        if (!ReferenceEquals(Interlocked.CompareExchange(ref _participant, null, session), session))
+        {
+            await ReleaseAsync(hosting).ConfigureAwait(false);
+            return false;
+        }
+
+        // The hosted session is the current one before the participant session goes, so the screen never sees this
+        // device without a session (it would clear the chat and the tiles). The participant session shares the
+        // player and the cameras with the new one: it is released before the new one starts, or its shutdown would
+        // stop what the new session has just started.
+        _reconnectInvite = null;
+        Attach(hosting);
+        _hosting = hosting;
+        await ReleaseAsync(session).ConfigureAwait(false);
+        await ReleaseSignalConnectorAsync().ConfigureAwait(false);
+        hosting.Start();
+        ReconnectMessage = string.Empty;
+        EventRaised?.Invoke(this, new SessionEvent(_timeProvider.GetLocalNow(), null, Texts.Get("Session.Event.YouLead")));
+        if (_avatar is { Length: > 0 } avatar)
+        {
+            await hosting.Session.SetAvatarAsync(avatar).ConfigureAwait(false);
         }
 
         ReportFirewall();
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    /// <summary>
+    /// Attaches the events of a hosted session.
+    /// </summary>
+    /// <param name="hosting">The hosted session.</param>
+    private void Attach(SessionHosting hosting)
+    {
+        Attach(hosting.Session);
+        hosting.EventRaised += (_, e) => EventRaised?.Invoke(this, e);
     }
 
     /// <summary>
@@ -315,12 +491,33 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
     {
         await ReleaseEndedAsync().ConfigureAwait(false);
         EnsureIdle();
-        var invite = Invite.ParseLink(inviteLink);
+        await JoinAsync(Invite.ParseLink(inviteLink), displayName, returning: false, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Joins a session and keeps the ticket to come back with.
+    /// </summary>
+    /// <param name="invite">The invitation.</param>
+    /// <param name="displayName">The name of this participant.</param>
+    /// <param name="returning">Whether the host knows this device already (the session moved to it): the invitation
+    /// is then not checked for its age.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the session is joined.</returns>
+    private async Task JoinAsync(Invite invite, string displayName, bool returning, CancellationToken cancellationToken)
+    {
         var participant = CreateParticipant(displayName);
         _participant = participant;
         try
         {
-            await participant.JoinAsync(invite, cancellationToken).ConfigureAwait(false);
+            if (returning)
+            {
+                await participant.RejoinAsync(invite, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                await participant.JoinAsync(invite, cancellationToken).ConfigureAwait(false);
+            }
+
             _joinName = displayName;
             _reconnectInvite = participant.ReconnectInvite;
             ReconnectMessage = string.Empty;
@@ -578,7 +775,16 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
         try
         {
             var reconnector = new ParticipantReconnector(this, _timeProvider, _loggerFactory.CreateLogger<ParticipantReconnector>());
-            await reconnector.RunAsync(ended, cancellation.Token).ConfigureAwait(false);
+            if (ended.MovedTo is { } target)
+            {
+                // The host handed the session to another participant: this device follows it there.
+                var ticket = SuccessionInvites.For(target, ended.GetSnapshot().SessionName, ended.Invitation?.Rendezvous, ended.Invitation?.Signal, _timeProvider.GetUtcNow());
+                await reconnector.FollowAsync(ended, ticket, cancellation.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await reconnector.RunAsync(ended, cancellation.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -601,6 +807,24 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
     /// <inheritdoc />
     ParticipantSession IReconnectionClient.CreateSession() => CreateParticipant(_joinName);
+
+    /// <inheritdoc />
+    async Task<bool> IReconnectionClient.TakeOverAsync(ParticipantSession ended, HostCandidate self, SuccessionPlan plan, CancellationToken cancellationToken)
+    {
+        SessionHosting hosting;
+        try
+        {
+            hosting = CreateSuccessorHosting(ended, self.Room, plan.Members);
+        }
+        catch (InvalidOperationException ex)
+        {
+            _loggerFactory.CreateLogger<SessionService>().LogWarning("The session was not taken over: {Reason}", ex.Message);
+            Report(Texts.Format("Session.Error.TakeOverFailed", ex.Message));
+            return false;
+        }
+
+        return await SwitchToHostAsync(ended, hosting).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     async Task<bool> IReconnectionClient.AdoptAsync(ParticipantSession ended, ParticipantSession session, Invite ticket, CancellationToken cancellationToken)
@@ -665,9 +889,35 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
             _loggerFactory,
             _conference,
             new RendezvousPeerConnector(connector, new RendezvousDialer(logger: _loggerFactory.CreateLogger<RendezvousDialer>())),
-            _signalConnector);
+            _signalConnector)
+        {
+            FollowsMoves = true,
+            Candidacy = CreateOffer(),
+        };
         Attach(participant);
         return participant;
+    }
+
+    /// <summary>
+    /// Makes the offer of this device to lead the session it joins after its host: its session port, the addresses
+    /// of that port and a room of its own on the rendezvous server of the session.
+    /// </summary>
+    /// <returns>The offer.</returns>
+    private HostOffer CreateOffer()
+    {
+        var port = HostPort is > 0 and <= 65535 ? HostPort : TlsTransportOptions.DEFAULT_PORT;
+        IReadOnlyList<PeerEndpoint> endpoints;
+        try
+        {
+            endpoints = EndpointDiscovery.Discover(port, []);
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            // Without addresses the others still find this device through its room.
+            endpoints = [];
+        }
+
+        return new HostOffer(_options.MaxParticipants, port, endpoints, RendezvousPoint.CreateRoom());
     }
 
     /// <summary>
@@ -752,5 +1002,8 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
         session.ChatReceived += (_, e) => ChatReceived?.Invoke(this, e);
         session.DrawReceived += (_, e) => DrawReceived?.Invoke(this, e);
         session.AvatarReceived += (_, e) => AvatarReceived?.Invoke(this, e);
+
+        // Off the loop that reads the host: becoming the host releases this session, and its release waits for that loop.
+        session.PromotionRequested += (_, request) => _ = Task.Run(() => PromoteAsync(session, request));
     }
 }

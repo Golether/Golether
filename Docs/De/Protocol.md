@@ -27,10 +27,10 @@ camelCase. G ist der Gastgeber, T ein Teilnehmer.
 
 | `$t` | Richtung | Felder | Bedeutung |
 |---|---|---|---|
-| `hello` | T → G | `version`, `displayName`, `inviteToken`, `gallery`, `sasCommit` | die erste Nachricht; `sasCommit` ist das SHA-256 der Zufallszahl des Teilnehmers für den Prüfcode |
+| `hello` | T → G | `version`, `displayName`, `inviteToken`, `gallery`, `succession`, `sasCommit` | die erste Nachricht; `sasCommit` ist das SHA-256 der Zufallszahl des Teilnehmers für den Prüfcode; `succession` heißt, dass er der Sitzung zu einem anderen Gastgeber folgt |
 | `pending` | G → T | `sasNonce` | Warten auf die Entscheidung des Gastgebers; `sasNonce` ist die Zufallszahl des Gastgebers für den Code |
 | `sasReveal` | T → G | `nonce` | die Zahl des Teilnehmers selbst, erst nach `pending` gesendet; der Gastgeber prüft sie gegen `sasCommit` |
-| `welcome` | G → T | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket` | der Teilnehmer ist eingelassen; `relay` sind Port und Zugangsdaten des TURN des Gastgebers, für eine Sitzung erzeugt; `relayOverSession` bedeutet, dass der Gastgeber TURN über `Relay`-Streams annimmt und kein eigener Port nötig ist; `relayShared` bedeutet, dass er sie auch alle in einem Stream `RelayShared` annimmt; `reconnectTicket` ist das Ticket für die Rückkehr in diese Sitzung ohne neue Einladung |
+| `welcome` | G → T | `sessionName`, `participants[]`, `playback`, `media`, `mediaDataStreams`, `relay`, `relayOverSession`, `relayShared`, `reconnectTicket`, `succession` | der Teilnehmer ist eingelassen; `relay` sind Port und Zugangsdaten des TURN des Gastgebers, für eine Sitzung erzeugt; `relayOverSession` bedeutet, dass der Gastgeber TURN über `Relay`-Streams annimmt und kein eigener Port nötig ist; `relayShared` bedeutet, dass er sie auch alle in einem Stream `RelayShared` annimmt; `reconnectTicket` ist das Ticket für die Rückkehr in diese Sitzung ohne neue Einladung; `succession` heißt, dass der Gastgeber `candidacy` annimmt |
 | `rejected` | G → T | `reason`, `message` | Ablehnung, die Verbindung wird geschlossen |
 | `ping` | T → G | `clientSendTime` | eine Uhrenprobe (t0, µs) |
 | `pong` | G → T | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
@@ -47,6 +47,11 @@ camelCase. G ist der Gastgeber, T ein Teilnehmer.
 | `gallery` | G → T | `catalogId`, `title`, `total`, `offset`, `items[]` | eine Seite eines gezeigten Ordners; eine leere `catalogId` beendet das Zeigen |
 | `show` | T → G → alle | `catalogId`, `index`, `version`, `sender` | das Element auf dem Bildschirm aller; der Gastgeber nummeriert die Entscheidung und füllt `sender` |
 | `thumb` | T → G → T | `catalogId`, `index`, `image` (JPEG, base64) | die Anfrage nach einem kleinen Bild (ohne `image`) und die Antwort |
+| `candidacy` | T → G | `maxParticipants`, `endpoints[]`, `room` | der Teilnehmer bietet an, die Sitzung nach dem Gastgeber zu führen: wie viele Personen seine Sitzungen fassen, die Adressen seines Sitzungsports und der Raum, den er am Rendezvous-Server der Sitzung halten würde |
+| `succession` | G → T | `members[]`, `successors[]` | wer führen würde, wenn der Gastgeber verschwände: die Teilnehmer in der Reihenfolge ihres Beitritts (der Gastgeber zuerst) und die Kandidaten in derselben Reihenfolge |
+| `promote` | G → T | `members[]` | der Gastgeber bittet den Teilnehmer, jetzt Gastgeber zu werden und die genannten Teilnehmer einzulassen |
+| `promoted` | T → G | `accepted`, `endpoints[]`, `room` | die Antwort: seine Sitzung ist offen und dort erreichbar, oder sie ließ sich nicht öffnen |
+| `move` | G → T | `host` (`peerId`, `displayName`, `maxParticipants`, `endpoints[]`, `room`) | die Sitzung zieht zu diesem Gastgeber um: der Teilnehmer fixiert seinen Schlüssel und kommt dorthin |
 | `bye` | beliebig | `reason` | Verlassen; `reason` ist immer leer und wird vom Empfänger ignoriert |
 
 `PlaybackState`: `state` (`0` pausiert, `1` spielt), `position` (`hh:mm:ss.fffffff`), `referenceTime` (µs nach der Uhr
@@ -140,6 +145,26 @@ wird.
 Teilnehmer schickt es im Feld `inviteToken` von `hello`; der Gastgeber vergleicht das Ticket in konstanter Zeit mit dem
 für dieses Gerät ausgegebenen und überspringt die Prüfung der Einladung. Die Bestätigung des Gastgebers wird wie bei
 einem gewöhnlichen Eintritt eingeholt. Entfernt der Gastgeber einen Teilnehmer, wird das Ticket entzogen.
+
+### Wechsel des Gastgebers
+
+Ein Teilnehmer, der der Sitzung zu einem anderen Gastgeber folgt, sagt das in `hello` (`succession`); ein Gastgeber, der
+Angebote zum Führen annimmt, sagt es in `welcome` (`succession`). Keine Seite schickt die folgenden Nachrichten an eine
+Seite, die das nicht gesagt hat: Eine ältere Version hält ein unbekanntes `$t` für eine abgebrochene Verbindung. Ein
+Browser schickt kein Angebot und folgt nicht.
+
+- **Plan.** Der Gastgeber schickt `succession`, sobald sich die Teilnehmer oder die Angebote ändern. Ein Kandidat führt
+  `n` Personen, wenn `maxParticipants` ≥ `n`; im Plan ist `n` alle außer dem Gastgeber.
+- **Übergabe.** Der Gastgeber schickt `promote` an den gewählten Teilnehmer und wartet bis zu 20 s auf `promoted`. Mit
+  `accepted` schickt er `move` an alle anderen, die folgen, und schließt seine Sitzung; wer nicht folgt, bekommt `bye`.
+  Ein Gastgeber, der bleibt, kommt wie die anderen zum neuen.
+- **Eintritt.** Der neue Gastgeber lässt die in `promote` (bei einer Übernahme im Plan) genannten Teilnehmer an ihren
+  Schlüsseln ein, ohne Einladung und ohne seinen Nutzer zu fragen; `hello` und die Zahlen des Codes laufen wie üblich,
+  das Token wird nicht geprüft. Der Weg zum neuen Gastgeber ist eine Einladung aus `move`: sein Schlüssel, seine
+  Adressen und sein Raum am Rendezvous-Server, den die Sitzung nutzte, mit derselben Signalisierung.
+- **Verschwundener Gastgeber.** Ist der Gastgeber 40 s nicht zurück (die ersten fünf Versuche, die Verbindung
+  wiederherzustellen), nimmt der Teilnehmer den Plan: Der nächste Kandidat öffnet seine Sitzung; die anderen versuchen
+  jeden Kandidaten dreimal (nach 3, 5 und 8 s) und gehen dann zum nächsten.
 
 ### Ein gezeigter Ordner
 

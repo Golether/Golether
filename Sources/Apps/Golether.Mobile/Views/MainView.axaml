@@ -905,6 +905,9 @@
         <TextBlock Classes="muted" FontSize="14" TextWrapping="Wrap" Text="{loc:Loc Mobile.Leave.Text}" IsVisible="{Binding !IsHost}" />
         <TextBlock FontSize="18" FontWeight="Bold" Text="{loc:Loc Mobile.Leave.Host.Title}" IsVisible="{Binding IsHost}" />
         <TextBlock Classes="muted" FontSize="14" TextWrapping="Wrap" Text="{loc:Loc Mobile.Leave.Host.Text}" IsVisible="{Binding IsHost}" />
+        <!-- The session need not end for the others: one of them can lead it on. -->
+        <Button Classes="primary" Margin="0,8,0,0" Padding="12" FontSize="15" HorizontalAlignment="Stretch"
+                Content="{loc:Loc Main.Leave.HandOver}" Command="{Binding AskHandOverCommand}" IsVisible="{Binding CanHandOver}" />
         <Grid ColumnDefinitions="*,10,*" Margin="0,8,0,0">
           <Button Classes="ghost" Content="{loc:Loc Mobile.Leave.Stay}" Click="OnStayClicked" />
           <Button Grid.Column="2" Classes="danger" Command="{Binding LeaveCommand}">
@@ -913,6 +916,58 @@
               <TextBlock Text="{loc:Loc Main.Leave}" IsVisible="{Binding IsHost}" />
             </Panel>
           </Button>
+        </Grid>
+      </StackPanel>
+    </controls:BottomSheet>
+
+    <!--
+      The host that leaves chooses who leads the session on: the one picked is lit in the teal of the project, and only
+      then can it be chosen.
+    -->
+    <controls:BottomSheet x:Name="HostChoiceSheet">
+      <StackPanel Spacing="10" DataContext="{Binding HostChoice}" x:DataType="client:ChooseHostViewModel">
+        <TextBlock FontSize="18" FontWeight="Bold" Text="{loc:Loc ChooseHost.Title}" />
+        <TextBlock Classes="muted" FontSize="14" TextWrapping="Wrap" Text="{loc:Loc ChooseHost.Text}" />
+        <ListBox Classes="candidates" ItemsSource="{Binding Candidates, FallbackValue={x:Null}}" SelectedItem="{Binding Selected, FallbackValue={x:Null}}"
+                 SelectionMode="Single" Background="Transparent">
+          <ListBox.Styles>
+            <Style Selector="ListBox.candidates ListBoxItem">
+              <Setter Property="Padding" Value="12,10" />
+              <Setter Property="Margin" Value="0,0,0,6" />
+              <Setter Property="CornerRadius" Value="10" />
+              <Setter Property="BorderThickness" Value="1" />
+              <Setter Property="BorderBrush" Value="{StaticResource GoletherLine}" />
+            </Style>
+            <Style Selector="ListBox.candidates ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+              <Setter Property="Background" Value="{StaticResource GoletherSecureTint}" />
+              <Setter Property="BorderBrush" Value="{StaticResource GoletherSecure}" />
+            </Style>
+            <Style Selector="ListBox.candidates ListBoxItem:selected TextBlock.name">
+              <Setter Property="Foreground" Value="{StaticResource GoletherSecure}" />
+            </Style>
+          </ListBox.Styles>
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="client:ParticipantItemViewModel">
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Panel Width="32" Height="32">
+                  <Border CornerRadius="16" Background="{Binding AvatarColor, Converter={x:Static clientControls:ColorTextBrushConverter.Instance}}">
+                    <TextBlock Text="{Binding Initial}" FontSize="13" FontWeight="Bold" Foreground="#0A0F11"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <Border CornerRadius="16" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
+                    <Image Source="{Binding AvatarImage}" Stretch="UniformToFill" />
+                  </Border>
+                </Panel>
+                <TextBlock Classes="name" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Text="{Binding Name}" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Grid ColumnDefinitions="*,10,*" Margin="0,6,0,0">
+          <Button Classes="ghost" Content="{loc:Loc Common.Cancel}" Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).CancelHandOverCommand}" />
+          <Button Grid.Column="2" Classes="primary" Padding="12" FontSize="14" Content="{loc:Loc ChooseHost.Choose}"
+                  IsEnabled="{Binding CanChoose, FallbackValue=False}"
+                  Command="{Binding $parent[UserControl].((vm:MainViewModel)DataContext).ConfirmHandOverCommand}" />
         </Grid>
       </StackPanel>
     </controls:BottomSheet>

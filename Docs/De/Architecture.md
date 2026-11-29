@@ -201,6 +201,34 @@ Der Zustand der Sitzung (`PlaybackState`): „Im Moment `ReferenceTime` nach der
   Unterbrechung versucht `ParticipantReconnector` acht Mal zurückzukommen, mit Pausen von 2, 3, 5, 10, 20 und 30 Sekunden; der
   Gastgeber bestätigt den Eintritt jedes Mal.
 
+## Wechsel des Gastgebers
+
+Der Gastgeber ist die Mitte der Sitzung: Alle sind mit ihm verbunden, er stellt die Datei bereit und hält das Relay,
+den Raum am Rendezvous-Server und den Port am Router. Ein neuer Gastgeber übernimmt deshalb nicht nur Rechte: Die
+Sitzung zieht zu ihm um.
+
+- `SuccessionRoster` beim Gastgeber hält die Reihenfolge, in der die Teilnehmer beigetreten sind (ein Gerät, das
+  zurückkommt, behält seinen Platz), die Teilnehmer, für die ein anderer Gastgeber gebürgt hat, und die Angebote der
+  Teilnehmer, die Sitzung zu führen (`HostCandidate`: wie viele Personen seine Sitzungen fassen, die Adressen seines
+  Sitzungsports, der Raum, den es am Rendezvous-Server der Sitzung halten wird). `HostSession.GetSuccession` stellt
+  den Plan auf (`SuccessionPlan`) und schickt ihn an alle, die dem Gastgeber folgen. Ein Kandidat führt `n` Personen,
+  wenn `n` höchstens sein Limit ist (5 auf einem Computer, 3 auf einem Telefon).
+- **Übergabe** (`HostSession.HandOverAsync`): Der gewählte Teilnehmer öffnet seine Sitzung (`SessionHosting` mit
+  seinem Sitzungsport, dem Rendezvous-Server und der Signalisierung der Sitzung und dem angebotenen Raum), übernimmt
+  die Teilnehmer mit `HostSession.Vouch` und antwortet. Die anderen bekommen `move`, und
+  `ParticipantReconnector.FollowAsync` bringt sie dorthin. Der Gastgeber geht („Beenden“ oder Schließen des Fensters)
+  oder kommt als Teilnehmer zum neuen Gastgeber (Menü einer Kachel). Was gezeigt wird, endet für alle: Die Datei lag
+  beim früheren Gastgeber.
+- **Verschwundener Gastgeber**: `ParticipantReconnector.RunAsync` versucht es 40 Sekunden beim Gastgeber und geht dann
+  den Plan durch: Der nächste Teilnehmer übernimmt die Sitzung (`IReconnectionClient.TakeOverAsync`), die anderen
+  treten ihm bei, und ein Nachfolger, der dreimal nicht antwortet, wird übersprungen. Ein Gastgeber, der danach
+  zurückkommt, findet seine Sitzung leer.
+- Niemand vergleicht erneut einen Code: Der neue Gastgeber lässt die Teilnehmer ein, deren Schlüssel der frühere
+  Gastgeber über den geschützten Kanal genannt hat, und die Teilnehmer fixieren den Schlüssel des neuen Gastgebers,
+  den der frühere genannt hat.
+- Telefone folgen der Sitzung und übergeben ihre eigene, bieten aber nicht an, eine zu führen. Browser bieten nichts an
+  und folgen nicht (sie verbinden sich nicht neu): Bei einer Übergabe erfahren sie, dass die Sitzung endete.
+
 ## Einen Ordner zeigen
 
 - `GalleryFolder` (Media.Streaming) durchläuft den gewählten Ordner, ohne Verknüpfungen zu folgen: zuerst die Dateien

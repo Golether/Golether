@@ -70,6 +70,12 @@ public interface ISessionService : ISessionMessages, IGallerySession
     string RendezvousServer { get; set; }
 
     /// <summary>
+    /// Gets or sets the port the session of this device listens on: the one a hosted session uses, and the one this
+    /// device offers when it may become the host of a session it joined.
+    /// </summary>
+    int HostPort { get; set; }
+
+    /// <summary>
     /// Gets a value indicating whether the Windows firewall has no rule for this copy of the application, so
     /// participants cannot get in at all.
     /// </summary>
@@ -157,6 +163,16 @@ public interface ISessionService : ISessionMessages, IGallerySession
     /// <param name="peerId">The participant.</param>
     /// <returns>A task that completes when the participant was removed.</returns>
     Task RemoveParticipantAsync(PeerId peerId);
+
+    /// <summary>
+    /// Hands the session to a participant (host only): it opens its session, everybody who can follow goes there and
+    /// the showing stops. This device then leaves, or comes to the new host as a participant.
+    /// </summary>
+    /// <param name="successor">The participant that becomes the host.</param>
+    /// <param name="hostStays">Whether this device stays in the session as a participant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the session is in the hands of the new host.</returns>
+    Task HandOverAsync(PeerId successor, bool hostStays, CancellationToken cancellationToken);
 
     /// <summary>
     /// Sends this device's avatar to everybody, shown while the camera is off; an empty picture clears it.

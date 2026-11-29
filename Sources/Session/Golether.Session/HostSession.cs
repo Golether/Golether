@@ -218,6 +218,18 @@ public sealed class HostSession : IAsyncDisposable
     private readonly ConcurrentDictionary<PeerId, byte[]> _avatars = new();
 
     /// <summary>
+    /// The order of the members, the members another host vouched for and the offers of participants to lead after
+    /// this host.
+    /// </summary>
+    private readonly SuccessionRoster _roster = new();
+
+    /// <summary>
+    /// How long the host waits for a participant asked to become the host to open its session: opening it maps a port
+    /// on the router and registers a room, which takes a few seconds.
+    /// </summary>
+    private static readonly TimeSpan _promotionTime = TimeSpan.FromSeconds(20);
+
+    /// <summary>
     /// Serializes player access.
     /// </summary>
     private readonly SemaphoreSlim _playerGate = new(1, 1);
@@ -456,6 +468,85 @@ public sealed class HostSession : IAsyncDisposable
             Rendezvous = Rendezvous,
             Signal = Rendezvous is null ? null : Signal,
         };
+    }
+
+    /// <summary>
+    /// Takes the members the earlier host of the session vouched for when it handed the session to this device: they
+    /// come in without an invitation and without being asked about, and keep the order in which they joined. Called
+    /// before <see cref="Start"/>.
+    /// </summary>
+    /// <param name="members">The members, in the order they joined the earlier host.</param>
+    public void Vouch(IReadOnlyList<ParticipantInfo> members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        _roster.Vouch(members.Where(m => m.PeerId != _localPeer).Select(m => m.PeerId));
+    }
+
+    /// <summary>
+    /// Makes the plan of who would lead after this host.
+    /// </summary>
+    /// <param name="hostStays">Whether this host stays in the session the plan leads to.</param>
+    /// <returns>The members in the order they joined and the participants that can lead all of them.</returns>
+    public SuccessionPlan GetSuccession(bool hostStays)
+        => _roster.Plan(
+            new ParticipantInfo(_localPeer, DisplayName, true),
+            _participants.Values.Where(c => c.FollowsMoves).Select(c => c.Info).ToArray(),
+            hostStays);
+
+    /// <summary>
+    /// Hands the session to a participant: asks it to open its session for the members, waits until it did and sends
+    /// everybody who follows the host there. The caller then closes this session; the participants that cannot follow
+    /// (earlier versions, browsers) are told that it ended. The showing stops for everybody.
+    /// </summary>
+    /// <param name="successor">The participant that becomes the host.</param>
+    /// <param name="hostStays">Whether this device comes to the new host as a participant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The new host and how it is reached.</returns>
+    /// <exception cref="InvalidOperationException">The participant cannot lead the session, did not answer in time
+    /// or could not open its session.</exception>
+    public async Task<HostCandidate> HandOverAsync(PeerId successor, bool hostStays, CancellationToken cancellationToken)
+    {
+        var plan = GetSuccession(hostStays);
+        if (!_participants.TryGetValue(successor, out var connection) || plan.Successors.All(s => s.PeerId != successor))
+        {
+            throw new InvalidOperationException(Texts.Get("Session.Error.HandOverNotPossible"));
+        }
+
+        var members = hostStays ? plan.Members : plan.Members.Skip(1).ToArray();
+        var answer = new TaskCompletionSource<PromotedMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.Promotion = answer;
+        PromotedMessage promoted;
+        try
+        {
+            await TrySendAsync(connection, new PromoteMessage(members)).ConfigureAwait(false);
+            using var timer = new CancellationTokenSource(_promotionTime, _timeProvider);
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connection.Lifetime, timer.Token);
+            promoted = await answer.Task.WaitAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException(Texts.Format("Session.Error.HandOverFailed", connection.Info.DisplayName));
+        }
+        finally
+        {
+            connection.Promotion = null;
+        }
+
+        var offer = _roster.CandidateOf(successor);
+        var target = promoted.Accepted && offer is not null
+            ? new HostCandidate(successor, connection.Info.DisplayName, offer.MaxParticipants, promoted.Endpoints, promoted.Room ?? offer.Room).Sanitize()
+            : null;
+        if (target is null)
+        {
+            throw new InvalidOperationException(Texts.Format("Session.Error.HandOverFailed", connection.Info.DisplayName));
+        }
+
+        // The new host is told nothing more: it has left to open its own session.
+        var move = new MoveMessage(target);
+        await Task.WhenAll(_participants.Values.Where(c => c.FollowsMoves && c.Info.PeerId != successor).Select(c => TrySendAsync(c, move))).ConfigureAwait(false);
+        _logger.LogInformation("The session was handed to {Peer}", successor.ToShortString());
+        Raise(_localPeer, Texts.Format("Session.Event.HandedOver", target.DisplayName));
+        return target;
     }
 
     /// <summary>
@@ -759,6 +850,8 @@ public sealed class HostSession : IAsyncDisposable
             Raise(peerId, Texts.Format("Session.Event.ParticipantRemoved", connection.Info.DisplayName));
             SyncConference();
             await BroadcastParticipantsAsync().ConfigureAwait(false);
+            _roster.Left(peerId);
+            await BroadcastSuccessionAsync().ConfigureAwait(false);
 
             await CloseAfterFarewellAsync(connection, Task.Delay(_farewellTime, _timeProvider)).ConfigureAwait(false);
         }
@@ -771,7 +864,10 @@ public sealed class HostSession : IAsyncDisposable
     public SessionSnapshot GetSnapshot()
     {
         var local = new ParticipantView(new ParticipantInfo(_localPeer, DisplayName, true), BuildLocalStatus(), true);
-        var others = _participants.Values.OrderBy(c => c.JoinedAt).Select(c => new ParticipantView(c.Info, c.Status, false));
+        var others = _participants.Values.OrderBy(c => c.JoinedAt).Select(c => new ParticipantView(c.Info, c.Status, false)
+        {
+            HostLimit = c.FollowsMoves && _roster.CandidateOf(c.Info.PeerId) is { } offer ? offer.MaxParticipants : 0,
+        });
         return new SessionSnapshot
         {
             IsHost = true,
@@ -1049,6 +1145,8 @@ public sealed class HostSession : IAsyncDisposable
                 Raise(peer, Texts.Format("Session.Event.ParticipantLeft", connection.Info.DisplayName));
                 SyncConference();
                 await BroadcastParticipantsAsync().ConfigureAwait(false);
+                _roster.Left(peer);
+                await BroadcastSuccessionAsync().ConfigureAwait(false);
             }
 
             await channel.DisposeAsync().ConfigureAwait(false);
@@ -1113,7 +1211,10 @@ public sealed class HostSession : IAsyncDisposable
             _reconnectTickets.TryGetValue(peer, out var known) &&
             System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
                 System.Text.Encoding.UTF8.GetBytes(known), System.Text.Encoding.UTF8.GetBytes(ticket));
-        var trusted = contact?.IsTrusted == true || returning;
+        // A member the earlier host vouched for when it handed the session over was admitted there already: its key
+        // is the one that host named, and the transport proved it.
+        var vouched = _roster.IsVouched(peer);
+        var trusted = contact?.IsTrusted == true || returning || vouched;
         var turnedAway = _turnedAway.TryGetValue(peer, out var barred);
 
         // A device the host turned away needs an invitation even when it is a trusted contact: trust saves the
@@ -1143,7 +1244,9 @@ public sealed class HostSession : IAsyncDisposable
             return null;
         }
 
-        var decision = await _admission.DecideAsync(new AdmissionRequest(peer, name, code, trusted), cancellationToken).ConfigureAwait(false);
+        var decision = vouched && !turnedAway
+            ? AdmissionDecision.Approved
+            : await _admission.DecideAsync(new AdmissionRequest(peer, name, code, trusted), cancellationToken).ConfigureAwait(false);
         if (decision != AdmissionDecision.Approved)
         {
             var reason = decision == AdmissionDecision.TimedOut ? RejectReason.ApprovalTimedOut : RejectReason.Declined;
@@ -1164,6 +1267,7 @@ public sealed class HostSession : IAsyncDisposable
         var connection = new Connection(new ParticipantInfo(peer, name, false), channel, _timeProvider.GetUtcNow())
         {
             SupportsGallery = hello.Gallery,
+            FollowsMoves = hello.Succession,
             Pacer = new TransferPacer(_timeProvider),
             UsageTaken = _timeProvider.GetTimestamp(),
         };
@@ -1188,8 +1292,9 @@ public sealed class HostSession : IAsyncDisposable
             var reconnectTicket = _reconnectTickets.GetOrAdd(peer, _ => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24)));
             var participants = GetSnapshot().Participants.Select(p => p.Info).ToArray();
             await channel.SendAsync(
-                new WelcomeMessage(SessionName, participants, _authority.Current, _media.Descriptor, _options.MediaDataStreams) { Relay = Relay, RelayOverSession = Relay is not null && RelayServer is not null, RelayShared = Relay is not null && RelayServer is not null, ReconnectTicket = reconnectTicket },
+                new WelcomeMessage(SessionName, participants, _authority.Current, _media.Descriptor, _options.MediaDataStreams) { Relay = Relay, RelayOverSession = Relay is not null && RelayServer is not null, RelayShared = Relay is not null && RelayServer is not null, ReconnectTicket = reconnectTicket, Succession = true },
                 cancellationToken).ConfigureAwait(false);
+            _roster.Joined(peer);
         }
         catch
         {
@@ -1203,6 +1308,7 @@ public sealed class HostSession : IAsyncDisposable
         Raise(peer, Texts.Format("Session.Event.ParticipantJoined", name));
         SyncConference();
         await BroadcastParticipantsAsync().ConfigureAwait(false);
+        await BroadcastSuccessionAsync().ConfigureAwait(false);
 
         // The pictures and the avatars go last and are not waited for: they are by far the largest messages of a
         // session, and on a slow route the newcomer would otherwise sit unanswered (no clock, no cameras) until they
@@ -1478,6 +1584,23 @@ public sealed class HostSession : IAsyncDisposable
                 // in small parts instead of bursts. An earlier version reports nothing and gets the speed of the line.
                 // The cameras may hold the file back further (OnMediaPathMeasured).
                 connection.Pacer.Rate = connection.MediaCap.Apply(connection.Status.TransferRate);
+                break;
+
+            case CandidacyMessage candidacy when connection.FollowsMoves &&
+                connection.CandidacyLimiter.TryAcquire(_timeProvider.GetTimestamp(), _timeProvider):
+                // The device and its name are the authenticated ones; what it offers is checked like anything else.
+                var offer = new HostCandidate(connection.Info.PeerId, connection.Info.DisplayName, candidacy.MaxParticipants, candidacy.Endpoints, candidacy.Room).Sanitize();
+                if (_roster.Offer(connection.Info.PeerId, offer))
+                {
+                    await BroadcastSuccessionAsync().ConfigureAwait(false);
+                    Changed?.Invoke(this, EventArgs.Empty);
+                }
+
+                break;
+
+            case PromotedMessage promoted:
+                // Only an answer that is awaited counts; one that comes late or unasked is dropped.
+                connection.Promotion?.TrySetResult(promoted with { Endpoints = HostCandidate.SanitizeEndpoints(promoted.Endpoints) });
                 break;
 
             default:
@@ -1981,6 +2104,17 @@ public sealed class HostSession : IAsyncDisposable
     }
 
     /// <summary>
+    /// Tells everybody who follows the host who would lead if this host vanished.
+    /// </summary>
+    /// <returns>A task that completes when the plan was sent.</returns>
+    private Task BroadcastSuccessionAsync()
+    {
+        var plan = GetSuccession(hostStays: false);
+        var message = new SuccessionMessage(plan.Members, plan.Successors);
+        return Task.WhenAll(_participants.Values.Where(c => c.FollowsMoves).Select(c => TrySendAsync(c, message)));
+    }
+
+    /// <summary>
     /// Sends a message of pictures to the participants that can show them.
     /// </summary>
     /// <param name="message">The message.</param>
@@ -2189,6 +2323,22 @@ public sealed class HostSession : IAsyncDisposable
         /// Gets a value indicating whether the participant can show the pictures of a folder.
         /// </summary>
         public bool SupportsGallery { get; init; }
+
+        /// <summary>
+        /// Gets a value indicating whether the participant follows the session to another host: only such a
+        /// participant is sent the plan of succession, asked to lead or moved.
+        /// </summary>
+        public bool FollowsMoves { get; init; }
+
+        /// <summary>
+        /// Gets or sets the answer awaited from the participant asked to become the host, or <see langword="null"/>.
+        /// </summary>
+        public TaskCompletionSource<PromotedMessage>? Promotion { get; set; }
+
+        /// <summary>
+        /// The limit of the offers to lead of the participant: an offer changes when its addresses do, rarely.
+        /// </summary>
+        public SlidingRateLimiter CandidacyLimiter { get; } = new(TimeSpan.FromSeconds(10), 5);
 
         /// <summary>
         /// The limit of the pictures the participant puts on everybody's screen: a person leafing through photos

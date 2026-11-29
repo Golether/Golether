@@ -27,6 +27,11 @@ namespace Golether.Sync.Protocol;
 [JsonDerivedType(typeof(GalleryMessage), "gallery")]
 [JsonDerivedType(typeof(GalleryShowMessage), "show")]
 [JsonDerivedType(typeof(ThumbnailMessage), "thumb")]
+[JsonDerivedType(typeof(CandidacyMessage), "candidacy")]
+[JsonDerivedType(typeof(SuccessionMessage), "succession")]
+[JsonDerivedType(typeof(PromoteMessage), "promote")]
+[JsonDerivedType(typeof(PromotedMessage), "promoted")]
+[JsonDerivedType(typeof(MoveMessage), "move")]
 public abstract record SessionMessage
 {
     /// <summary>

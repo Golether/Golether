@@ -1,0 +1,68 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:client="using:Golether.Client.ViewModels"
+        xmlns:clientControls="using:Golether.Client.Controls"
+        xmlns:controls="using:Golether.UI.Controls"
+        xmlns:loc="using:Golether.Client.Localization"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Golether.UI.Views.Dialogs.ChooseHostDialog"
+        x:DataType="client:ChooseHostViewModel"
+        Title="{loc:Loc ChooseHost.Title}"
+        Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" Icon="/Assets/golether.ico">
+  <!--
+    The participants that can lead the others, as a list: the one picked is lit in the teal of the project, and only
+    then can it be chosen.
+  -->
+  <Window.Styles>
+    <Style Selector="ListBox.candidates ListBoxItem">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Margin" Value="0,0,0,4" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.candidates ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource GoletherSecureTint}" />
+      <Setter Property="BorderBrush" Value="{StaticResource GoletherSecure}" />
+    </Style>
+    <Style Selector="ListBox.candidates ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource GoletherSecureTint}" />
+      <Setter Property="BorderBrush" Value="{StaticResource GoletherSecure}" />
+    </Style>
+    <Style Selector="ListBox.candidates ListBoxItem:selected TextBlock.name">
+      <Setter Property="Foreground" Value="{StaticResource GoletherSecure}" />
+    </Style>
+  </Window.Styles>
+  <DockPanel>
+    <controls:DialogHeader DockPanel.Dock="Top" Title="{loc:Loc ChooseHost.Title}" />
+    <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+        <Button x:Name="CancelButton" Classes="ghost" Content="{loc:Loc Common.Cancel}" Click="OnCancel" IsCancel="True" />
+        <Button x:Name="ChooseButton" Classes="accent" Content="{loc:Loc ChooseHost.Choose}" Click="OnChoose"
+                IsEnabled="{Binding CanChoose}" IsDefault="True" />
+      </StackPanel>
+    </Border>
+    <StackPanel Margin="22,18,22,18" Spacing="12">
+      <TextBlock TextWrapping="Wrap" Classes="muted" Text="{loc:Loc ChooseHost.Text}" />
+      <ListBox x:Name="CandidateList" Classes="candidates" ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected}" SelectionMode="Single"
+               Background="Transparent" MaxHeight="300">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="client:ParticipantItemViewModel">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <Panel Width="28" Height="28">
+                <Border CornerRadius="14" Background="{Binding AvatarColor, Converter={x:Static clientControls:ColorTextBrushConverter.Instance}}">
+                  <TextBlock Text="{Binding Initial}" FontSize="12" FontWeight="Bold" Foreground="#0A0F11"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <Border CornerRadius="14" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
+                  <Image Source="{Binding AvatarImage}" Stretch="UniformToFill" />
+                </Border>
+              </Panel>
+              <TextBlock Classes="name" Text="{Binding Name}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            </StackPanel>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </StackPanel>
+  </DockPanel>
+</Window>

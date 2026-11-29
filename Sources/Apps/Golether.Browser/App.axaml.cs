@@ -3,7 +3,9 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Golether.Browser.ViewModels;
 using Golether.Browser.Views;
+using Golether.Client.Localization;
 using Golether.Client.Services;
+using Golether.Localization;
 
 namespace Golether.Browser;
 
@@ -41,9 +43,13 @@ public sealed partial class App : Application
     }
 
     /// <summary>
-    /// Loads the styles of the application.
+    /// Loads the styles of the application and the texts its controls show by themselves.
     /// </summary>
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        ControlTexts.Attach(Resources, Texts.Localizer);
+    }
 
     /// <summary>
     /// Puts the main view into the page.

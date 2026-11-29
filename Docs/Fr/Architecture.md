@@ -201,6 +201,32 @@ L'état de la séance (`PlaybackState`) : « à l'instant `ReferenceTime` selon 
   coupure, `ParticipantReconnector` essaie de revenir huit fois avec des pauses de 2, 3, 5, 10, 20 et 30 secondes ; l'hôte
   confirme l'entrée à chaque fois.
 
+## Changement d'hôte
+
+L'hôte est le centre de la séance : tout le monde y est connecté, il sert le fichier et tient le relais, la salle sur
+le serveur de rendez-vous et le port du routeur. Un nouvel hôte ne reçoit donc pas que des droits : la séance
+déménage chez lui.
+
+- `SuccessionRoster` chez l'hôte garde l'ordre dans lequel les participants ont rejoint (un appareil qui revient garde
+  sa place), les participants dont un autre hôte s'est porté garant, et les offres des participants de mener la séance
+  (`HostCandidate` : combien de personnes tiennent dans ses séances, les adresses de son port de séance, la salle qu'il
+  tiendra sur le serveur de rendez-vous de la séance). `HostSession.GetSuccession` établit le plan (`SuccessionPlan`)
+  et l'envoie à tous ceux qui suivent l'hôte. Un candidat mène `n` personnes si `n` ne dépasse pas sa limite (5 sur un
+  ordinateur, 3 sur un téléphone).
+- **Passation** (`HostSession.HandOverAsync`) : le participant choisi ouvre sa séance (`SessionHosting` avec son port
+  de séance, le serveur de rendez-vous et la signalisation de la séance et la salle qu'il a offerte), accueille les
+  participants avec `HostSession.Vouch` et répond. Les autres reçoivent `move`, et `ParticipantReconnector.FollowAsync`
+  les y mène. L'hôte part (« Terminer » ou la fermeture de la fenêtre) ou rejoint le nouvel hôte comme participant (le
+  menu d'une vignette). Ce qui est montré s'arrête pour tous : le fichier était chez l'ancien hôte.
+- **Hôte perdu** : `ParticipantReconnector.RunAsync` essaie de retrouver l'hôte pendant 40 secondes, puis suit le plan :
+  le participant suivant reprend la séance (`IReconnectionClient.TakeOverAsync`), les autres le rejoignent, et un
+  successeur qui ne répond pas trois fois est sauté. Un hôte qui revient ensuite trouve sa séance vide.
+- Personne ne compare de nouveau un code : le nouvel hôte laisse entrer les participants dont l'ancien hôte a donné les
+  clés par le canal protégé, et les participants épinglent la clé du nouvel hôte que l'ancien a donnée.
+- Les téléphones suivent la séance et confient la leur, mais ne proposent pas d'en mener une. Les navigateurs ne
+  proposent rien et ne suivent pas (ils ne se reconnectent pas) : lors d'une passation, on leur dit que la séance est
+  terminée.
+
 ## Montrer un dossier
 
 - `GalleryFolder` (Media.Streaming) parcourt le dossier choisi sans suivre les liens : d'abord les fichiers du dossier
