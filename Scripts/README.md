@@ -75,6 +75,12 @@ program (`Write-PackageLicenses` and `write_package_licenses` in the same files)
 a package contains, with its license, its source and the full license texts: a new or updated dependency, NuGet or
 native, is written there in the same change.
 
+## Pages — the published project page
+
+| Script | Runs on | Makes |
+|---|---|---|
+| `Pages/build-pages.mjs` | Node (the **Pages** workflow, or by hand) | the page of every language next to the copy of `Sources/Apps/Golether.Pages`, `sitemap.xml` and `robots.txt`; see `Sources/Apps/Golether.Pages/README.md` |
+
 ## Shared — helpers of the other scripts
 
 | Script | Used by |

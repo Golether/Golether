@@ -9,6 +9,7 @@
   var texts = {
     de: {
       'page.title': 'Golether: Momente gemeinsam teilen',
+      'page.description': 'Golether ist eine kostenlose App, um Filme und Fotos gemeinsam anzusehen: Alle sehen dasselbe Bild im selben Moment. Kameras, Stimme, Chat, Reaktionen und Zeichnen auf dem Bild.',
       'nav.language': 'Sprache',
       'nav.join': 'So treten Sie bei',
       'nav.host': 'So laden Sie ein',
@@ -102,6 +103,7 @@
     },
     es: {
       'page.title': 'Golether: compartid momentos juntos',
+      'page.description': 'Golether es una aplicación gratuita para ver películas y fotos juntos: todos ven el mismo fotograma en el mismo momento. Cámaras, voz, chat, reacciones y dibujo sobre la imagen.',
       'nav.language': 'Idioma',
       'nav.join': 'Cómo unirse',
       'nav.host': 'Cómo invitar',
@@ -195,6 +197,7 @@
     },
     fr: {
       'page.title': 'Golether : partagez vos moments ensemble',
+      'page.description': 'Golether est une application gratuite pour regarder films et photos ensemble : tout le monde voit la même image au même instant. Caméras, voix, chat, réactions et dessin sur l’image.',
       'nav.language': 'Langue',
       'nav.join': 'Comment rejoindre',
       'nav.host': 'Comment inviter',
@@ -288,6 +291,7 @@
     },
     pt: {
       'page.title': 'Golether: partilhem momentos juntos',
+      'page.description': 'O Golether é uma aplicação gratuita para ver filmes e fotografias em conjunto: todos veem a mesma imagem no mesmo momento. Câmaras, voz, chat, reações e desenho sobre a imagem.',
       'nav.language': 'Idioma',
       'nav.join': 'Como entrar',
       'nav.host': 'Como convidar',
@@ -381,6 +385,7 @@
     },
     ru: {
       'page.title': 'Golether: делитесь моментами вместе',
+      'page.description': 'Golether — бесплатная программа для совместного просмотра фильмов и фотографий: у всех один кадр в один момент. Камеры, голос, чат, реакции и рисование поверх кадра.',
       'nav.language': 'Язык',
       'nav.join': 'Как войти',
       'nav.host': 'Как пригласить',
@@ -536,7 +541,11 @@
     }
   }
 
+  // The page of each language lies in a folder of its own, made by Scripts/Pages/build-pages.mjs when the page is
+  // published; the English one is the root. data-root of the language picker says how far the root is.
   var picker = document.querySelector('.lang');
+  var root = (picker && picker.getAttribute('data-root')) || '';
+  var pageLanguage = document.documentElement.lang || 'en';
   var showPicker = picker && languages ? languages.mountPicker(picker, switchTo) : function () { };
 
   function apply(next) {
@@ -554,24 +563,32 @@
     showDownloads();
   }
 
-  // A chosen language fades the page out and back in, so the switch reads as one change rather than a flicker.
+  // A chosen language opens its own page; the page fades out first, so the switch reads as one change rather than a
+  // flicker. Coming back to this page from the history shows it whole again.
   function switchTo(next) {
-    var body = document.body;
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      apply(next);
+    if (next === language) {
       return;
     }
-    body.classList.add('switching');
-    window.setTimeout(function () {
-      apply(next);
-      body.classList.remove('switching');
-    }, 160);
+    var address = root + (next === 'en' ? '' : next + '/') + window.location.hash;
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      window.location.href = address;
+      return;
+    }
+    document.body.classList.add('switching');
+    window.setTimeout(function () { window.location.href = address; }, 160);
   }
+  window.addEventListener('pageshow', function () { document.body.classList.remove('switching'); });
 
-  apply(languages ? languages.detect() : 'en');
+  // The root page speaks English; a visitor whose language (chosen before, otherwise the one of the browser) has a
+  // page of its own is taken there. A language page reached by its own address stays as it is.
+  var wanted = languages ? languages.detect() : 'en';
+  if (pageLanguage === 'en' && wanted !== 'en' && texts[wanted]) {
+    window.location.replace(root + wanted + '/' + window.location.hash);
+  }
+  apply(texts[pageLanguage] ? pageLanguage : 'en');
 
   // The same file the application reads to learn about new versions.
-  fetch('updates.json', { cache: 'no-cache' })
+  fetch(root + 'updates.json', { cache: 'no-cache' })
     .then(function (response) { return response.ok ? response.json() : null; })
     .then(function (json) { if (json && typeof json === 'object') { release = json; showDownloads(); } })
     .catch(function () { /* the buttons keep leading to the releases page */ });

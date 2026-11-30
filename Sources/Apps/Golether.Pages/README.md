@@ -9,6 +9,7 @@ Pages serve the root of the organization's site.
 | `index.html`, `assets/site.css`, `assets/site.js` | The card for people without technical knowledge: what it is, how to join by invitation, how to invite, where to download. |
 | `join/index.html`, `assets/join.js` | The invitation page: turns `https://…/join/#<invitation>` into `golether://join/v1/<invitation>` and hands it to the application. |
 | `assets/languages.js`, `assets/flags/*.svg` | The languages of both pages and the language picker with flags; the links to the documentation in the chosen language. |
+| `assets/og.png` | The picture of a shared link (Open Graph, 1200×630): drawn, with no screenshot or person in it. |
 | `updates.json` | The latest release. The "Download" buttons of the page and the update check of the application both read it. |
 | `config.json` | The addresses of the project's rendezvous server and of its signalling, sealed. The application reads it in the "Automatically" mode, the browser version at start. |
 
@@ -106,7 +107,18 @@ on the developer's computer in the open (`signal`, `stun`, `meet`) for a local r
   Español, Français, Português, Русский) are tables in `assets/site.js` and `assets/join.js`. Without scripts the
   language picker is hidden.
 - The language is chosen like in the application: the one the visitor picked before (kept in `localStorage`),
-  otherwise the first language of the browser the page speaks, otherwise English.
+  otherwise the first language of the browser the page speaks, otherwise English. The root page takes such a visitor
+  to the page of the language; a language page reached by its own address stays as it is, and the picker opens the
+  page of the chosen language. The invitation page keeps one address and switches its language in place.
+- Each language has a page of its own for search engines: `Scripts/Pages/build-pages.mjs` makes `<code>/index.html`
+  from the tables when the page is published (the English page stays at the root), with the links between the
+  languages (`hreflang`), the canonical address, `sitemap.xml` and `robots.txt`. The title and the description of a
+  language page are its `page.title` and `page.description`; the English ones are the `<title>` and the description
+  meta tag of the HTML.
+- The description of the application for search engines and assistants is the JSON-LD block in the head
+  (`SoftwareApplication`); the published pages get its description in their language, their address and the version
+  of `updates.json`. It changes with what the application is: platforms, license, links.
+  `robots.txt` keeps the invitation page out of search engines.
 - A new language: one more entry in the `list` of `assets/languages.js`, its flag in `assets/flags/<code>.svg`
   (3:2), and one more table in `assets/site.js` and `assets/join.js`. A table must have every key the English page
   has.
@@ -116,5 +128,15 @@ on the developer's computer in the open (`signal`, `stun`, `meet`) for a local r
 
 ## Look at it locally
 
-Any static server in this folder, for example `npx http-server . -p 8765`, then <http://127.0.0.1:8765/>. Opening
-`index.html` as a file does not work: the security policy of the page allows only its own site.
+The language pages exist only once they are made, so build the site the way the workflow does and serve that:
+
+```powershell
+Remove-Item -Recurse -Force artifacts/pages -ErrorAction Ignore
+Copy-Item -Recurse Sources/Apps/Golether.Pages artifacts/pages
+node Scripts/Pages/build-pages.mjs Sources/Apps/Golether.Pages artifacts/pages https://golether.github.io/ --disallow /join/
+npx http-server artifacts/pages -p 8765
+```
+
+then <http://127.0.0.1:8765/>. Serving this folder itself shows the English page, and a browser in another language
+is sent to a page that is not there. Opening `index.html` as a file does not work: the security policy of the page
+allows only its own site.

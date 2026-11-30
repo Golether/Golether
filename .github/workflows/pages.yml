@@ -17,6 +17,7 @@ on:
     # result commits nothing.
     paths:
       - 'Sources/**'
+      - 'Scripts/Pages/**'
       - 'Directory.Build.props'
       - 'Directory.Packages.props'
       - 'global.json'
@@ -83,6 +84,9 @@ jobs:
         run: |
           rsync -a --exclude '*.gz' --exclude '*.br' browser/wwwroot/ site/watch/
           cp Sources/Apps/Golether.Pages/config.json site/watch/config.json
+      # The page of every language, sitemap.xml and robots.txt (Scripts/Pages/build-pages.mjs, plain Node of the runner).
+      - name: Make the language pages
+        run: node Scripts/Pages/build-pages.mjs Sources/Apps/Golether.Pages site https://golether.github.io/ --disallow /join/
       - name: Push the page
         working-directory: site
         run: |

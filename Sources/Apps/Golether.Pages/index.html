@@ -15,9 +15,44 @@
           data-domains="golether.github.io" data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true"></script>
   <title>Golether: share the moment together</title>
   <meta name="description" content="Golether is a free app for watching movies and photos together: everyone sees the same frame at the same moment. Webcams, voice, chat, reactions and drawing over the picture.">
+  <!-- Proves to Google Search Console that the site is ours; it stays for as long as the site is verified. -->
+  <meta name="google-site-verification" content="hd9SFn5i7Vh2RfTlSU_lRHpvZfxgOEeLi7VS2hoTwFg">
   <meta property="og:title" content="Golether: share the moment together">
   <meta property="og:description" content="Movies and photos: the same frame for everyone at the same moment, even a thousand miles apart. Webcams, voice, reactions and drawing over the picture, all in one window.">
-  <meta property="og:image" content="https://golether.github.io/assets/shot-desktop.jpg">
+  <meta property="og:image" content="https://golether.github.io/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <!-- The application for search engines and assistants; the other languages get their own description when
+       the page is published (Scripts/Pages/build-pages.mjs). -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Golether",
+    "description": "Golether is a free app for watching movies and photos together: everyone sees the same frame at the same moment. Webcams, voice, chat, reactions and drawing over the picture.",
+    "url": "https://golether.github.io/",
+    "applicationCategory": "MultimediaApplication",
+    "applicationSubCategory": "Watch together",
+    "operatingSystem": "Windows, Linux, macOS, Android",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "downloadUrl": "https://github.com/Golether/Golether/releases/latest",
+    "image": "https://golether.github.io/assets/og.png",
+    "softwareHelp": {
+      "@type": "CreativeWork",
+      "url": "https://github.com/Golether/Golether/blob/main/Docs/En/UserGuide.md"
+    },
+    "sameAs": [
+      "https://github.com/Golether/Golether"
+    ]
+  }
+  </script>
   <link rel="icon" href="assets/golether.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/site.css">
 </head>
