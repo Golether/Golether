@@ -121,6 +121,10 @@ on the developer's computer in the open (`signal`, `stun`, `meet`) for a local r
 - The description of the application for search engines and assistants is the JSON-LD block in the head
   (`SoftwareApplication`); the published pages get its description in their language, their address and the version
   of `updates.json`. It changes with what the application is: platforms, license, links.
+- The questions and answers (`faq.<n>.q`, `faq.<n>.a`) and the comparison with the alternatives (`cmp.*`) are
+  tables like the rest of the page. The published pages also carry the questions as a `FAQPage` for search
+  engines and assistants, in the language of the page. A new question is one more `faq.<n>` pair in the HTML and in
+  every table, numbered on from the last.
   `robots.txt` keeps the invitation page out of search engines.
 - A new language: one more entry in the `list` of `assets/languages.js`, its flag in `assets/flags/<code>.svg`
   (3:2), and one more table in `assets/site.js` and `assets/join.js`. A table must have every key the English page

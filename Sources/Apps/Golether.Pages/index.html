@@ -200,6 +200,46 @@
       </div>
     </section>
 
+    <section id="compare" class="alt">
+      <div class="wrap">
+        <p class="eyebrow" data-t="cmp.eyebrow">Alternatives</p>
+        <h2 data-t="cmp.title">Golether and the alternatives</h2>
+        <p class="sub" data-t="cmp.sub">Golether plays your own file. Services like Teleparty keep streaming subscriptions in step instead, so with Golether nobody needs a subscription or a copy of the film.</p>
+        <div class="compare-wrap">
+          <table class="compare">
+            <thead><tr><th scope="col" data-t="cmp.h.tool">Tool</th><th scope="col" data-t="cmp.h.1">Where the video comes from</th><th scope="col" data-t="cmp.h.2">What each viewer needs</th><th scope="col" data-t="cmp.h.3">People</th><th scope="col" data-t="cmp.h.4">Choose it when</th></tr></thead>
+            <tbody>
+              <tr class="self"><th scope="row">Golether</th><td data-t="cmp.self.1">A file or a folder on the host's computer, in its original quality</td><td data-t="cmp.self.2">Golether and the invitation link</td><td data-t="cmp.self.3">Up to 5</td><td data-t="cmp.self.4">You want to watch your own film, recording or photos with up to five people, with no subscriptions or uploading, and with webcams and voice in the same window</td></tr>
+              <tr><th scope="row">Teleparty</th><td data-t="cmp.teleparty.1">Netflix, Disney+, Hulu, Prime Video, YouTube and other streaming services</td><td data-t="cmp.teleparty.2">An account with the same service, plus the browser extension or the app</td><td data-t="cmp.teleparty.3">Up to 1000</td><td data-t="cmp.teleparty.4">You watch subscription content with a large group</td></tr>
+              <tr><th scope="row">Plex Watch Together</th><td data-t="cmp.plex.1">The free Plex catalogue or your own library on Plex Media Server</td><td data-t="cmp.plex.2">A Plex account, access to the library and a supported app</td><td data-t="cmp.plex.3">Depends on the server and the connection</td><td data-t="cmp.plex.4">Your library already lives in Plex</td></tr>
+              <tr><th scope="row">Discord</th><td data-t="cmp.discord.1">A stream of your screen, whatever is on it</td><td data-t="cmp.discord.2">A Discord account</td><td data-t="cmp.discord.3">Depends on the server</td><td data-t="cmp.discord.4">You want to show something quickly with no preparation; the picture is compressed, and higher quality needs Nitro</td></tr>
+              <tr><th scope="row">Syncplay</th><td data-t="cmp.syncplay.1">Each viewer's own file in mpv, VLC or MPC-HC</td><td data-t="cmp.syncplay.2">Their own copy of the file, a player, Syncplay and a shared server</td><td data-t="cmp.syncplay.3">No fixed limit</td><td data-t="cmp.syncplay.4">Everyone already has the same file</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="compare-note" data-t="cmp.note">Where Golether falls short: every participant installs the app, a session holds up to five people, and it does not play films from streaming services.</p>
+      </div>
+    </section>
+
+    <section id="faq">
+      <div class="wrap">
+        <p class="eyebrow" data-t="faq.eyebrow">Questions</p>
+        <h2 data-t="faq.title">Frequently asked questions</h2>
+        <div class="faq">
+          <details class="qa"><summary><span data-t="faq.1.q">How can we watch a film together from different cities?</span></summary><p data-t="faq.1.a">One person opens a video file in Golether and sends an invitation, an ordinary link. The others click it, the app opens and asks whether to join. From then on everyone sees the same frame at the same moment, and pause and seeking work for all. Webcams, voice and a chat are right there in the same window.</p></details>
+          <details class="qa"><summary><span data-t="faq.2.q">Do we have to upload the film somewhere, or does everyone need a copy?</span></summary><p data-t="faq.2.a">No. The file stays with the person who shows it: the others receive it piece by piece while watching, in the original quality and without re-encoding. Anyone who already has the same file plays it from their own disk. The viewers also pass pieces to each other, so the host sends each piece only once.</p></details>
+          <details class="qa"><summary><span data-t="faq.3.q">How many people can watch at once?</span></summary><p data-t="faq.3.a">Up to five, the host included.</p></details>
+          <details class="qa"><summary><span data-t="faq.4.q">Do we need accounts, our own server or port forwarding?</span></summary><p data-t="faq.4.a">No. Golether has no accounts, ads or telemetry. A small rendezvous server only introduces the participants to each other; then they connect directly, and nothing of the session passes through it. This works even behind a shared or grey IP address, with no port forwarding. The project's public server is used by default, and if its address is blocked where you live, you can run your own. When the direct path is blocked, an AmneziaWG tunnel can be raised right from the app.</p></details>
+          <details class="qa"><summary><span data-t="faq.5.q">Can everyone watch with their own audio track and subtitles?</span></summary><p data-t="faq.5.a">Yes. Each participant picks their own: one watches the original, another the dub, a third reads subtitles. You can also add your own <code>.srt</code> or <code>.ass</code> file or a separate audio track.</p></details>
+          <details class="qa"><summary><span data-t="faq.6.q">What if someone has a slow connection?</span></summary><p data-t="faq.6.a">Sync is built for pings above 1000 ms, and playback starts only when everyone has the first seconds loaded. The film gives way to webcams and voice so the conversation does not break up, and on a poor line a participant's camera switches to a lighter stream.</p></details>
+          <details class="qa"><summary><span data-t="faq.7.q">What else can we do besides watching?</span></summary><p data-t="faq.7.a">Draw over the picture (everyone sees the line in your colour), send reactions and show a whole folder of photos and videos. Copies of photos leave out the location, the camera and the comments by default. You can also pick up where you stopped last time.</p></details>
+          <details class="qa"><summary><span data-t="faq.8.q">Is it private? Who can see our session?</span></summary><p data-t="faq.8.a">The film, the voices, the webcams, the chat and the drawings go directly between the participants' computers, encrypted, and the project's servers never see them. The host lets each participant in after both of them compare a verification code aloud. An invitation lasts an hour at most, and the chat and the drawings are not saved anywhere.</p></details>
+          <details class="qa"><summary><span data-t="faq.9.q">What do I need besides the app itself?</span></summary><p data-t="faq.9.a">On Windows, nothing: the player and everything for webcams and voice are included. On Linux and macOS you need libmpv for video and GStreamer for webcams and voice, from your system's packages or Homebrew. If something is missing, the app shows the command that installs it.</p></details>
+          <details class="qa"><summary><span data-t="faq.10.q">Which systems does it run on, and what does it cost?</span></summary><p data-t="faq.10.a">Windows 10 and later, Linux (X11 and Wayland) and macOS 14 and later. An app for Android is coming soon. Golether is free and open source under GPL-3.0-or-later.</p></details>
+        </div>
+      </div>
+    </section>
+
     <section id="download" class="alt">
       <div class="wrap">
         <p class="eyebrow" data-t="dl.eyebrow">Download</p>
