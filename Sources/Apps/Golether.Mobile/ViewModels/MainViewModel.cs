@@ -192,6 +192,7 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
         _avatars = new PeerAvatars(decodeAvatar);
 
         _platform.Returned += (_, _) => RestartCamera();
+        _platform.IsOnScreenChanged += (_, _) => _dispatcher.Post(() => OnPropertyChanged(nameof(IsOnScreen)));
         _platform.AudioInterrupted += (_, interrupted) => _dispatcher.Post(() => OnAudioInterrupted(interrupted));
         _platform.NetworkReturned += (_, _) => _connection?.RetryNow();
 
@@ -241,7 +242,34 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     /// </summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanStartNow))]
+    [NotifyPropertyChangedFor(nameof(NeedsChoice))]
+    [NotifyPropertyChangedFor(nameof(AwaitsChoice))]
     public partial bool IsHost { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether a film is open in the session: only then can it be started or moved.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool HasFilm { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether something is shown in the session: a film or a folder of photos.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(NeedsChoice))]
+    [NotifyPropertyChangedFor(nameof(AwaitsChoice))]
+    public partial bool HasShow { get; set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the host has nothing to show yet: the choice of a film or a folder takes the
+    /// place of the buttons of the film and calls for attention.
+    /// </summary>
+    public bool NeedsChoice => IsHost && !HasShow;
+
+    /// <summary>
+    /// Gets a value indicating whether a participant waits for the host to choose what to show.
+    /// </summary>
+    public bool AwaitsChoice => !IsHost && !HasShow;
 
     /// <summary>
     /// Gets or sets a value indicating whether the user is warned about hosting a session on a phone.
@@ -301,6 +329,25 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     /// Gets the question before a participant is removed.
     /// </summary>
     public string RemovalText => RemovalAsked is { } person ? Texts.Format("Main.Moderation.Remove.Text", person.Name) : string.Empty;
+
+    /// <summary>
+    /// Gets or sets the participant the host is about to make the host while it stays, or <see langword="null"/>.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MakeHostText))]
+    public partial ParticipantItemViewModel? MakeHostAsked { get; set; }
+
+    /// <summary>
+    /// Gets the question before the session is handed to a participant.
+    /// </summary>
+    public string MakeHostText => MakeHostAsked is { } person ? Texts.Format("Main.MakeHost.Confirm.Text", person.Name) : string.Empty;
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the user is told that this device leads the session now: the session
+    /// was handed to it, or it took over one whose host was lost.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool IsLeadTaken { get; set; }
 
     /// <summary>
     /// Gets a value indicating whether the search for the host is shown.
@@ -425,6 +472,12 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     public partial bool IsFullScreen { get; set; }
 
     /// <summary>
+    /// Gets a value indicating whether the application is on the screen. Off it nothing is drawn, so a panel asked for
+    /// meanwhile (a participant who knocks) waits until the application is back.
+    /// </summary>
+    public bool IsOnScreen => _platform.IsOnScreen;
+
+    /// <summary>
     /// Gets or sets a value indicating whether the user is asked to confirm leaving the session.
     /// </summary>
     [ObservableProperty]
@@ -432,8 +485,8 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     public partial bool IsLeaveAsked { get; set; }
 
     /// <summary>
-    /// Gets a value indicating whether the host can hand the session to a participant before leaving: somebody can
-    /// lead the others.
+    /// Gets a value indicating whether the host can hand the session to a participant before leaving: somebody else is
+    /// in the session. The choice shows why a participant that cannot lead the others is not offered.
     /// </summary>
     public bool CanHandOver => IsHost && HandOverCandidates().Length > 0;
 
@@ -620,6 +673,8 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
                 _ => MobileScreen.Connecting,
             };
 
+        HasFilm = snapshot.Media is not null;
+        HasShow = HasFilm || snapshot.Gallery is not null;
         var player = services.Playback.GetSnapshot();
         UpdateParticipants(snapshot, player.Duration);
         Gallery.Update(snapshot, Participants);
@@ -754,7 +809,8 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
 
             var name = await SaveDisplayNameAsync(services);
             var conference = await PrepareDevicesAsync(services);
-            var connection = services.CreateConnection(conference, _current, name);
+            var connection = services.CreateConnection(conference, _current, name, _admissions);
+            connection.Promoted += (_, host) => _dispatcher.Post(() => _ = TakeTheLeadAsync(services, connection, host));
             await UseConnectionAsync(services, connection);
 
             await connection.JoinAsync(invite, cancellation.Token);
@@ -764,6 +820,31 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
         {
             await FinishAsync(ex is OperationCanceledException ? null : ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Follows the session this device took over: the screen shows the session it leads now, with what a host may do.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <param name="participant">The place this device had in the session.</param>
+    /// <param name="host">The session it leads now.</param>
+    /// <returns>A task that completes when the screen follows the session.</returns>
+    private async Task TakeTheLeadAsync(IMobileServices services, IParticipantConnection participant, IHostConnection host)
+    {
+        if (!ReferenceEquals(_connection, participant))
+        {
+            // The user left meanwhile: the session taken over ends with the one they left.
+            await host.DisposeAsync();
+            return;
+        }
+
+        await UseConnectionAsync(services, host);
+        IsHost = true;
+        Refresh();
+
+        // Nothing else on the screen says that the user leads the others now.
+        IsLeadTaken = true;
+        await participant.DisposeAsync();
     }
 
     /// <summary>
@@ -969,13 +1050,94 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     private void CancelRemoval() => RemovalAsked = null;
 
     /// <summary>
+    /// Hands the session to the participant the host confirmed and comes to it as a participant; a failure keeps the
+    /// session with the host.
+    /// </summary>
+    /// <returns>A task that completes when this device is in the session of the new host.</returns>
+    [RelayCommand]
+    private async Task ConfirmMakeHostAsync()
+    {
+        var person = MakeHostAsked;
+        MakeHostAsked = null;
+        if (person is null || _services is not { } services || _connection is not IHostConnection host)
+        {
+            return;
+        }
+
+        Invite invite;
+        try
+        {
+            invite = await host.HandOverAsync(person.PeerId, hostStays: true, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException)
+        {
+            Error = ex.Message;
+            return;
+        }
+
+        await StayAsParticipantAsync(services, host, invite);
+    }
+
+    /// <summary>
+    /// Keeps the session with the host: it changed its mind.
+    /// </summary>
+    [RelayCommand]
+    private void CancelMakeHost() => MakeHostAsked = null;
+
+    /// <summary>
+    /// Lets the user go on after being told that this device leads the session now.
+    /// </summary>
+    [RelayCommand]
+    private void CloseLeadTaken() => IsLeadTaken = false;
+
+    /// <summary>
+    /// Closes the session this device handed over and comes to the new host as a participant: the screen stays in the
+    /// session, with the chat and the people, and only what the host does goes away.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <param name="host">The session handed over.</param>
+    /// <param name="invite">The invitation to the session of the new host.</param>
+    /// <returns>A task that completes when this device is in the session of the new host or left it.</returns>
+    private async Task StayAsParticipantAsync(IMobileServices services, IHostConnection host, Invite invite)
+    {
+        // The session stays on the screen with the way to the new host over it until this device is there.
+        ReconnectMessage = Texts.Format("Session.Reconnect.Moving", invite.HostName);
+        _connection = null;
+        IsHost = false;
+        IsMediaChangeOpen = false;
+        Invitation = null;
+        RemovalAsked = null;
+        HostChoice = null;
+        _admissions.Clear();
+        Media.Clear();
+        await host.DisposeAsync();
+
+        try
+        {
+            var name = await SaveDisplayNameAsync(services);
+            var conference = await PrepareDevicesAsync(services);
+            var connection = services.CreateConnection(conference, _current, name, _admissions);
+            connection.Promoted += (_, promoted) => _dispatcher.Post(() => _ = TakeTheLeadAsync(services, connection, promoted));
+            await UseConnectionAsync(services, connection);
+
+            await connection.FollowAsync(invite, CancellationToken.None);
+            Refresh();
+        }
+        catch (Exception ex) when (ex is not (OutOfMemoryException or StackOverflowException))
+        {
+            await FinishAsync(ex is OperationCanceledException ? null : ex.Message);
+        }
+    }
+
+    /// <summary>
     /// Opens the choice of the participant who becomes the host instead of leaving at once.
     /// </summary>
     [RelayCommand]
     private void AskHandOver()
     {
         IsLeaveAsked = false;
-        HostChoice = new ChooseHostViewModel(HandOverCandidates());
+        var others = HandOverCandidates();
+        HostChoice = new ChooseHostViewModel(others, others.Length);
     }
 
     /// <summary>
@@ -994,7 +1156,7 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
 
         try
         {
-            await host.HandOverAsync(successor, CancellationToken.None);
+            await host.HandOverAsync(successor, hostStays: false, CancellationToken.None);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException)
         {
@@ -1012,11 +1174,12 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     private void CancelHandOver() => HostChoice = null;
 
     /// <summary>
-    /// Gets the participants that can lead the others when the host leaves.
+    /// Gets the participants the host may hand the session to when it leaves: everybody else; the choice tells those
+    /// that can lead the others from those that cannot.
     /// </summary>
     /// <returns>The participants in the order of their tiles.</returns>
     private ParticipantItemViewModel[] HandOverCandidates()
-        => Participants.Where(p => !p.IsLocal && p.HostLimit >= Participants.Count - 1).ToArray();
+        => Participants.Where(p => !p.IsLocal).ToArray();
 
     /// <summary>
     /// Opens the screen of a new hosted session with what was chosen before forgotten.
@@ -1111,6 +1274,17 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     private Task AskRemovalAsync(PeerId peerId)
     {
         RemovalAsked = Participants.FirstOrDefault(p => p.PeerId == peerId);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Asks the host before the session is handed to a participant: the showing stops for everybody.
+    /// </summary>
+    /// <param name="peerId">The participant.</param>
+    /// <returns>A completed task.</returns>
+    private Task AskMakeHostAsync(PeerId peerId)
+    {
+        MakeHostAsked = Participants.FirstOrDefault(p => p.PeerId == peerId);
         return Task.CompletedTask;
     }
 
@@ -1727,7 +1901,7 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
             var tile = Participants.FirstOrDefault(p => p.PeerId == view.Info.PeerId);
             if (tile is null)
             {
-                tile = new ParticipantItemViewModel(view.Info.PeerId, SwitchOffParticipantDevicesAsync, ChangeVoiceVolume, AskRemovalAsync)
+                tile = new ParticipantItemViewModel(view.Info.PeerId, SwitchOffParticipantDevicesAsync, ChangeVoiceVolume, AskRemovalAsync, AskMakeHostAsync)
                 {
                     AvatarImage = _avatars.Find(view.Info.PeerId),
                 };
@@ -1741,6 +1915,10 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
 
             tile.Update(view, duration);
             tile.CanModerate = IsHost && !tile.IsLocal;
+
+            // The host stays as a participant: the new host leads everybody, the host included.
+            tile.HostRefusal = tile.CanModerate ? HostEligibility.Refusal(tile.HostLimit, views.Count) : null;
+            tile.CanBecomeHost = tile.CanModerate && tile.HostRefusal is null;
         }
     }
 
@@ -1779,7 +1957,8 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
     /// <param name="request">The request.</param>
     private async void Request(PlaybackRequest request)
     {
-        if (_connection is not { } connection)
+        // Without a film there is nothing to start or move: a start would only make everybody wait.
+        if (_connection is not { } connection || !HasFilm)
         {
             return;
         }
@@ -1810,6 +1989,8 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
         IsMediaChangeOpen = false;
         Invitation = null;
         RemovalAsked = null;
+        MakeHostAsked = null;
+        IsLeadTaken = false;
         HostChoice = null;
         _admissions.Clear();
         Media.Clear();
@@ -1821,6 +2002,8 @@ public sealed partial class MainViewModel : ObservableObject, ICameraTiles
         Screen = MobileScreen.Join;
         StartText = string.Empty;
         IsEnded = false;
+        HasFilm = false;
+        HasShow = false;
         IsPlaying = false;
         IsWaiting = false;
         Error = reason ?? string.Empty;

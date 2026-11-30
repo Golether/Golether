@@ -415,6 +415,12 @@ public sealed class HostSession : IAsyncDisposable
     public string? SharedFilePath => _media.FilePath;
 
     /// <summary>
+    /// Gets a value indicating whether a film is open: before the host chose one, a start or a move of the film would
+    /// only make everybody wait for nothing.
+    /// </summary>
+    private bool HasFilm => _media.Descriptor is not null;
+
+    /// <summary>
     /// Starts accepting participants and the synchronization loop.
     /// </summary>
     public void Start()
@@ -525,7 +531,14 @@ public sealed class HostSession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException(Texts.Format("Session.Error.HandOverFailed", connection.Info.DisplayName));
+            // The new host leaves right after it answers: the end of its connection may be seen before its answer is,
+            // although the answer was read first.
+            if (!answer.Task.IsCompletedSuccessfully)
+            {
+                throw new InvalidOperationException(Texts.Format("Session.Error.HandOverFailed", connection.Info.DisplayName));
+            }
+
+            promoted = await answer.Task.ConfigureAwait(false);
         }
         finally
         {
@@ -728,6 +741,11 @@ public sealed class HostSession : IAsyncDisposable
     public async Task RequestAsync(PlaybackRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (!HasFilm)
+        {
+            return;
+        }
+
         await _playerGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -867,6 +885,7 @@ public sealed class HostSession : IAsyncDisposable
         var others = _participants.Values.OrderBy(c => c.JoinedAt).Select(c => new ParticipantView(c.Info, c.Status, false)
         {
             HostLimit = c.FollowsMoves && _roster.CandidateOf(c.Info.PeerId) is { } offer ? offer.MaxParticipants : 0,
+            ReachedAt = c.ReachedAt,
         });
         return new SessionSnapshot
         {
@@ -1102,7 +1121,7 @@ public sealed class HostSession : IAsyncDisposable
                 hello = await channel.ReceiveAsync(helloTimeout.Token).ConfigureAwait(false) as HelloMessage;
             }
 
-            connection = await AdmitAsync(peer, hello, stream.RemoteAddress, channel, cancellationToken).ConfigureAwait(false);
+            connection = await AdmitAsync(peer, hello, stream.RemoteAddress, stream.LocalEndPoint?.Address, channel, cancellationToken).ConfigureAwait(false);
             Interlocked.Decrement(ref _atTheDoor);
             atTheDoor = false;
             if (connection is null)
@@ -1183,10 +1202,11 @@ public sealed class HostSession : IAsyncDisposable
     /// <param name="peer">The authenticated peer.</param>
     /// <param name="hello">The hello, or <see langword="null"/> when the peer sent something else.</param>
     /// <param name="remoteAddress">The remote address.</param>
+    /// <param name="reachedAt">The address of this host the peer came to, or <see langword="null"/>.</param>
     /// <param name="channel">The control channel.</param>
     /// <param name="cancellationToken">Stops the session.</param>
     /// <returns>The admitted connection, or <see langword="null"/>.</returns>
-    private async Task<Connection?> AdmitAsync(PeerId peer, HelloMessage? hello, string? remoteAddress, SessionMessageChannel channel, CancellationToken cancellationToken)
+    private async Task<Connection?> AdmitAsync(PeerId peer, HelloMessage? hello, string? remoteAddress, System.Net.IPAddress? reachedAt, SessionMessageChannel channel, CancellationToken cancellationToken)
     {
         if (hello is null)
         {
@@ -1268,6 +1288,7 @@ public sealed class HostSession : IAsyncDisposable
         {
             SupportsGallery = hello.Gallery,
             FollowsMoves = hello.Succession,
+            ReachedAt = reachedAt,
             Pacer = new TransferPacer(_timeProvider),
             UsageTaken = _timeProvider.GetTimestamp(),
         };
@@ -1484,6 +1505,10 @@ public sealed class HostSession : IAsyncDisposable
             case PlaybackRequestMessage when !connection.RequestLimiter.TryAcquire(_timeProvider.GetTimestamp(), _timeProvider):
                 // Every request moves the player of the host and goes to everybody: a flood is dropped.
                 _logger.LogDebug("Request of {Peer} dropped: too many", connection.Info.PeerId.ToShortString());
+                break;
+
+            case PlaybackRequestMessage when !HasFilm:
+                // Nothing is open: there is nothing to start or move, and nobody to wait for.
                 break;
 
             case PlaybackRequestMessage request:
@@ -2329,6 +2354,12 @@ public sealed class HostSession : IAsyncDisposable
         /// participant is sent the plan of succession, asked to lead or moved.
         /// </summary>
         public bool FollowsMoves { get; init; }
+
+        /// <summary>
+        /// Gets the address of this host the participant came to, or <see langword="null"/> when the transport does not
+        /// know it.
+        /// </summary>
+        public System.Net.IPAddress? ReachedAt { get; init; }
 
         /// <summary>
         /// Gets or sets the answer awaited from the participant asked to become the host, or <see langword="null"/>.

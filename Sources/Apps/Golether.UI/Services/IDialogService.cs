@@ -68,11 +68,10 @@ public interface IDialogService : ICommonDialogs
 
     /// <summary>
     /// Asks the host that leaves a session others are in whether to hand the session over, end it for everybody or
-    /// stay.
+    /// stay. The hand-over is always offered: the participants that cannot lead are shown in the choice, with why.
     /// </summary>
-    /// <param name="canHandOver">Whether some participant can lead the others.</param>
     /// <returns>The choice; <see cref="LeaveChoice.Stay"/> when the window was closed.</returns>
-    Task<LeaveChoice> AskLeaveAsHostAsync(bool canHandOver);
+    Task<LeaveChoice> AskLeaveAsHostAsync();
 
     /// <summary>
     /// Lets the host choose the participant who becomes the host.

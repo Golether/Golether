@@ -116,6 +116,12 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
     private ParticipantSession? _participant;
 
     /// <summary>
+    /// The session this device answered that it leads, <see langword="null"/> otherwise: its end is the host letting
+    /// it go, not a broken connection or the end of the session.
+    /// </summary>
+    private volatile ParticipantSession? _released;
+
+    /// <summary>
     /// The name this device joined with, used when coming back.
     /// </summary>
     private string _joinName = string.Empty;
@@ -209,6 +215,9 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
     /// <inheritdoc />
     public event EventHandler<string>? ClosedByHost;
+
+    /// <inheritdoc />
+    public event EventHandler? LeadTaken;
 
     /// <inheritdoc />
     /// <remarks>
@@ -373,11 +382,13 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
             hosting = CreateSuccessorHosting(session, session.Candidacy?.Room, request.Members);
             var invite = hosting.CreateInvite([], TimeSpan.FromHours(1));
+            _released = session;
             await session.AnswerPromotionAsync(invite.Endpoints, hosting.Session.Rendezvous?.Room, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is InvalidOperationException or IOException or ObjectDisposedException)
         {
             log.LogWarning("The session was not taken over: {Reason}", ex.Message);
+            _released = null;
             if (hosting is not null)
             {
                 await ReleaseAsync(hosting).ConfigureAwait(false);
@@ -385,6 +396,16 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
             await AnswerRefusalAsync(session).ConfigureAwait(false);
             EventRaised?.Invoke(this, new SessionEvent(_timeProvider.GetLocalNow(), null, Texts.Format("Session.Error.TakeOverFailed", ex.Message)));
+            return;
+        }
+
+        // The host closes the connection once it sent the others on; leaving first could reset the connection and
+        // lose the answer. A host that keeps it did not take the answer: this device stays a participant.
+        if (!await session.WaitForReleaseAsync(CancellationToken.None).ConfigureAwait(false))
+        {
+            log.LogWarning("The host did not take the answer: the session stays with it");
+            _released = null;
+            await ReleaseAsync(hosting).ConfigureAwait(false);
             return;
         }
 
@@ -441,6 +462,7 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
         ReportFirewall();
         Changed?.Invoke(this, EventArgs.Empty);
+        LeadTaken?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
@@ -984,6 +1006,12 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
         var told = 0;
         session.Changed += (_, _) =>
         {
+            // The host lets the device that leads now go: the screen waits for the new session, not for this end.
+            if (ReferenceEquals(_released, session))
+            {
+                return;
+            }
+
             if (session.GetSnapshot().State == SessionState.Ended)
             {
                 StartReconnecting(session);
@@ -998,7 +1026,14 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
             Changed?.Invoke(this, EventArgs.Empty);
         };
-        session.EventRaised += (_, e) => EventRaised?.Invoke(this, e);
+        session.EventRaised += (_, e) =>
+        {
+            // "The host ended the session" is not true of a host that let this device go to lead it.
+            if (!ReferenceEquals(_released, session))
+            {
+                EventRaised?.Invoke(this, e);
+            }
+        };
         session.ChatReceived += (_, e) => ChatReceived?.Invoke(this, e);
         session.DrawReceived += (_, e) => DrawReceived?.Invoke(this, e);
         session.AvatarReceived += (_, e) => AvatarReceived?.Invoke(this, e);

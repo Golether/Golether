@@ -71,8 +71,29 @@ public sealed class BottomSheet : ContentControl
         _opening++;
         IsVisible = true;
 
-        // The style animates the change of the class, so the panel must first be there without it.
-        Dispatcher.UIThread.Post(() => Classes.Set("open", IsOpen), DispatcherPriority.Render);
+        // The style animates the change of the class, so the panel must first be there without it. The class comes with
+        // a frame that is really drawn: an application off the screen draws none, and a rise started then is not seen.
+        var opening = _opening;
+        if (TopLevel.GetTopLevel(this) is { } top)
+        {
+            top.RequestAnimationFrame(_ => Reveal(opening));
+        }
+        else
+        {
+            Dispatcher.UIThread.Post(() => Reveal(opening), DispatcherPriority.Render);
+        }
+    }
+
+    /// <summary>
+    /// Lets the opened panel rise, unless it was closed or opened anew meanwhile.
+    /// </summary>
+    /// <param name="opening">The opening that asked for it.</param>
+    private void Reveal(int opening)
+    {
+        if (opening == _opening && IsOpen)
+        {
+            Classes.Set("open", true);
+        }
     }
 
     /// <summary>

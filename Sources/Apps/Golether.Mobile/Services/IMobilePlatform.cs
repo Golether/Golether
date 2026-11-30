@@ -16,6 +16,12 @@ public interface IMobilePlatform
     event EventHandler? Returned;
 
     /// <summary>
+    /// Raised on the UI thread when the application comes to the screen or leaves it; <see cref="IsOnScreen"/> tells
+    /// which.
+    /// </summary>
+    event EventHandler? IsOnScreenChanged;
+
+    /// <summary>
     /// Raised on any thread when something more urgent, such as a call, takes the sound away, with
     /// <see langword="true"/>, and when it comes back, with <see langword="false"/>.
     /// </summary>

@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Golether.Client.Enums;
-using Golether.Localization;
 
 namespace Golether.UI.Views.Dialogs;
 
@@ -16,22 +15,6 @@ public sealed partial class LeaveHostDialog : Window
     public LeaveHostDialog()
     {
         InitializeComponent();
-    }
-
-    /// <summary>
-    /// Initializes a new instance of the <see cref="LeaveHostDialog"/> class.
-    /// </summary>
-    /// <param name="canHandOver">Whether some participant can lead the others; otherwise the hand-over is shown
-    /// disabled, with the reason.</param>
-    public LeaveHostDialog(bool canHandOver)
-        : this()
-    {
-        HandOverButton.IsEnabled = canHandOver;
-        if (!canHandOver)
-        {
-            ToolTip.SetTip(HandOverHolder, Texts.Get("Main.Leave.NoSuccessor"));
-            HandOverButton.IsDefault = false;
-        }
     }
 
     /// <summary>

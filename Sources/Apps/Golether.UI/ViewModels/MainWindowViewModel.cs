@@ -159,6 +159,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
     private readonly Func<string, TunnelDialogViewModel> _tunnelDialogFactory;
 
     /// <summary>
+    /// Tells whether an address of this device a participant came to is the one of its tunnel, or <see langword="null"/>.
+    /// </summary>
+    private readonly Func<System.Net.IPAddress, bool>? _isTunnelAddress;
+
+    /// <summary>
     /// Cameras and voices.
     /// </summary>
     private readonly IConferenceMedia _conference;
@@ -273,6 +278,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
     /// <param name="timeProvider">The time source, or <see langword="null"/> for the system clock.</param>
     /// <param name="chatSound">The sound of new chat messages, or <see langword="null"/> when sounds are not offered.</param>
     /// <param name="pictures">Decodes the pictures of a shown folder; Skia when <see langword="null"/>.</param>
+    /// <param name="isTunnelAddress">Tells whether an address of this device a participant came to is the one of its
+    /// tunnel, or <see langword="null"/> when this device has no tunnel.</param>
     public MainWindowViewModel(
         ISessionService session,
         IDialogService dialogs,
@@ -289,9 +296,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
         IAvatarStore? avatarStore = null,
         TimeProvider? timeProvider = null,
         ChatSoundNotifier? chatSound = null,
-        IPictureDecoder? pictures = null)
+        IPictureDecoder? pictures = null,
+        Func<System.Net.IPAddress, bool>? isTunnelAddress = null)
     {
         ArgumentNullException.ThrowIfNull(components);
+        _isTunnelAddress = isTunnelAddress;
         _avatarStore = avatarStore;
         _chatSound = chatSound;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -396,6 +405,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
             var heading = (cut < 0 ? reason : reason[..cut]).TrimEnd('.');
             _ = _dialogs.ShowMessageAsync(heading, cut < 0 ? string.Empty : reason[(cut + 2)..]);
         });
+        _session.LeadTaken += (_, _) => _dispatcher.Post(() =>
+            _ = _dialogs.ShowMessageAsync(Texts.Get("Main.YouLead.Title"), Texts.Get("Main.YouLead.Text")));
         Texts.Localizer.LanguageChanged += (_, _) => _dispatcher.Post(RefreshTexts);
     }
 
@@ -2514,20 +2525,20 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
 
     /// <summary>
     /// Asks the host that leaves a session others are in what becomes of it: it ends for everybody, or goes on with
-    /// the participant the host chooses. A host that changed their mind, or did not choose anybody, keeps the session.
+    /// the participant the host chooses among all the others (those that cannot lead are shown, but not offered). A
+    /// host that changed their mind, or did not choose anybody, keeps the session.
     /// </summary>
     /// <returns><see langword="true"/> when the host may leave: the session ends, or is in the hands of the new host
     /// already.</returns>
     private async Task<bool> ChooseHowToLeaveAsync()
     {
         // The host leaves: the new host leads the others, itself included.
-        var people = Participants.Count - 1;
-        var candidates = Participants.Where(p => !p.IsLocal && p.HostLimit >= people).ToArray();
-        switch (await _dialogs.AskLeaveAsHostAsync(candidates.Length > 0))
+        var others = Participants.Where(p => !p.IsLocal).ToArray();
+        switch (await _dialogs.AskLeaveAsHostAsync())
         {
             case LeaveChoice.EndForAll:
                 return true;
-            case LeaveChoice.HandOver when await _dialogs.ChooseHostAsync(new ChooseHostViewModel(candidates)) is { } successor:
+            case LeaveChoice.HandOver when await _dialogs.ChooseHostAsync(new ChooseHostViewModel(others, others.Length)) is { } successor:
                 return await HandOverAsync(successor, hostStays: false);
             default:
                 return false;
@@ -2536,7 +2547,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
 
     /// <summary>
     /// Hands the session to a participant (host only), after asking: the showing stops for everybody and this device
-    /// stays as a participant.
+    /// stays as a participant; the host is warned about whoever came through its tunnel and may drop out.
     /// </summary>
     /// <param name="peerId">The participant.</param>
     /// <returns>A task that completes when the session is in the hands of the participant or the host changed their
@@ -2544,9 +2555,15 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
     private async Task MakeHostAsync(Core.Identity.PeerId peerId)
     {
         var name = Participants.FirstOrDefault(p => p.PeerId == peerId)?.Name ?? string.Empty;
+        var text = Texts.Format("Main.MakeHost.Confirm.Text", name);
+        if (HandOverWarning.Describe(Participants.Where(p => !p.IsLocal), peerId) is { } warning)
+        {
+            text += Environment.NewLine + Environment.NewLine + warning;
+        }
+
         if (await _dialogs.ConfirmAsync(
             Texts.Get("Main.MakeHost.Confirm.Title"),
-            Texts.Format("Main.MakeHost.Confirm.Text", name),
+            text,
             Texts.Get("Main.MakeHost.Confirm.Accept")))
         {
             await HandOverAsync(peerId, hostStays: true);
@@ -2726,9 +2743,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, ICameraTiles
             item.Update(views[i], duration);
             item.AvatarImage = _peerAvatars.Find(item.PeerId);
             item.CanModerate = IsHost && !item.IsLocal;
+            item.IsTunnelled = item.CanModerate && views[i].ReachedAt is { } reached && _isTunnelAddress?.Invoke(reached) == true;
 
             // The host stays as a participant: the new host leads everybody, the host included.
-            item.CanBecomeHost = item.CanModerate && item.HostLimit >= views.Count;
+            item.HostRefusal = item.CanModerate ? HostEligibility.Refusal(item.HostLimit, views.Count) : null;
+            item.CanBecomeHost = item.CanModerate && item.HostRefusal is null;
         }
     }
 

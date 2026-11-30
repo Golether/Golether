@@ -33,7 +33,7 @@ names are in camelCase. H is the host, P a participant.
 | `rejected` | H → P | `reason`, `message` | refusal, the connection is closed |
 | `ping` | P → H | `clientSendTime` | a clock probe (t0, µs) |
 | `pong` | H → P | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
-| `request` | P → H | `request: {kind, position}` | an intention: `0` play, `1` pause, `2` seek, `3` play without waiting for those not ready |
+| `request` | P → H | `request: {kind, position}` | an intention: `0` play, `1` pause, `2` seek, `3` play without waiting for those not ready; dropped while no film is open |
 | `state` | H → all | `state: PlaybackState` | the authoritative state |
 | `status` | P → H | `status: ParticipantStatus` | once a second; the host replaces `peerId` with the verified one |
 | `participants` | H → all | `participants[]`, `statuses[]` | once a second and on changes |
@@ -148,6 +148,9 @@ earlier version takes an unknown `$t` for a broken connection. A browser sends n
 - **Hand-over.** The host sends `promote` to the chosen participant and waits up to 20 s for `promoted`. With
   `accepted` it sends `move` to everybody else who follows and closes its session; those who do not follow get `bye`.
   A host that stays comes to the new host like the others.
+  The participant that answered leaves only once the host has closed the connection (up to 15 s): closing first could
+  reset the connection together with `promoted`. A host that keeps the connection did not take the answer, and the
+  participant stays.
 - **Entry.** The new host admits the members named in `promote` (on a takeover, in the plan) by their keys, without an
   invitation and without asking its user; `hello` and the numbers of the code are exchanged as usual, the token is
   not checked. The way to the new host is an invitation made from `move`: its key, its addresses and its room on the

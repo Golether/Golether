@@ -34,7 +34,7 @@ noms de champs sont en camelCase. H est l'hôte, P un participant.
 | `rejected` | H → P | `reason`, `message` | refus, la connexion est fermée |
 | `ping` | P → H | `clientSendTime` | une sonde d'horloge (t0, µs) |
 | `pong` | H → P | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
-| `request` | P → H | `request: {kind, position}` | une intention : `0` lecture, `1` pause, `2` déplacement, `3` lecture sans attendre ceux qui ne sont pas prêts |
+| `request` | P → H | `request: {kind, position}` | une intention : `0` lecture, `1` pause, `2` déplacement, `3` lecture sans attendre ceux qui ne sont pas prêts ; ignorée tant qu'aucun film n'est ouvert |
 | `state` | H → tous | `state: PlaybackState` | l'état de référence |
 | `status` | P → H | `status: ParticipantStatus` | une fois par seconde ; l'hôte remplace `peerId` par celui vérifié |
 | `participants` | H → tous | `participants[]`, `statuses[]` | une fois par seconde et à chaque changement |
@@ -153,6 +153,9 @@ d'offre et ne suit pas.
 - **Passation.** L'hôte envoie `promote` au participant choisi et attend `promoted` jusqu'à 20 s. Avec `accepted`, il
   envoie `move` à tous les autres qui suivent et ferme sa séance ; ceux qui ne suivent pas reçoivent `bye`. Un hôte qui
   reste rejoint le nouveau comme les autres.
+  Le participant qui a répondu ne part que lorsque l'hôte a fermé la connexion (jusqu'à 15 s) : s'il fermait en
+  premier, la connexion pourrait être réinitialisée avec `promoted`. Un hôte qui garde la connexion n'a pas pris la
+  réponse, et le participant reste.
 - **Entrée.** Le nouvel hôte laisse entrer par leurs clés les participants nommés dans `promote` (lors d'une reprise,
   dans le plan), sans invitation et sans demander à son utilisateur ; `hello` et les nombres du code s'échangent comme
   d'habitude, le jeton n'est pas vérifié. Le chemin vers le nouvel hôte est une invitation faite à partir de `move` :

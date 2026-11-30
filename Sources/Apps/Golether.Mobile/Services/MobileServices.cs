@@ -184,8 +184,8 @@ public sealed class MobileServices : IMobileServices
     }
 
     /// <inheritdoc />
-    public IParticipantConnection CreateConnection(IConferenceMedia conference, CurrentSession current, string displayName)
-        => new ParticipantConnection(this, conference, current, displayName);
+    public IParticipantConnection CreateConnection(IConferenceMedia conference, CurrentSession current, string displayName, IAdmissionPrompt prompt)
+        => new ParticipantConnection(this, conference, current, displayName, prompt);
 
     /// <inheritdoc />
     public IHostConnection CreateHost(IConferenceMedia conference, CurrentSession current, IAdmissionPrompt prompt)

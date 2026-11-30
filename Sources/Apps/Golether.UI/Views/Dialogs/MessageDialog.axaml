@@ -11,7 +11,7 @@
   -->
   <DockPanel>
     <controls:DialogHeader x:Name="Header" DockPanel.Dock="Top" />
-    <Border DockPanel.Dock="Bottom" Classes="dialogFooter">
+    <Border x:Name="Footer" DockPanel.Dock="Bottom" Classes="dialogFooter">
       <DockPanel>
         <Button x:Name="ReportButton" DockPanel.Dock="Left" Classes="ghost" Content="{loc:Loc Problem.ReportShort}"
                 ToolTip.Tip="{loc:Loc Problem.ReportTip}" Click="OnReport" IsVisible="False" />

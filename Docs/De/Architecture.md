@@ -219,6 +219,10 @@ Sitzung zieht zu ihm um.
   `ParticipantReconnector.FollowAsync` bringt sie dorthin. Der Gastgeber geht („Beenden“ oder Schließen des Fensters)
   oder kommt als Teilnehmer zum neuen Gastgeber (Menü einer Kachel). Was gezeigt wird, endet für alle: Die Datei lag
   beim früheren Gastgeber.
+- Der neue Gastgeber antwortet und wartet dann, bis der bisherige die Verbindung schließt
+  (`ParticipantSession.WaitForReleaseAsync`, höchstens `SessionOptions.ReleaseTimeout`): Wer zuerst schließt, während
+  die andere Seite noch sendet, setzt die Verbindung zurück, und die Antwort könnte verloren gehen. Ein Gastgeber, der
+  die Verbindung behält, hat die Antwort nicht angenommen: Der Teilnehmer schließt die geöffnete Sitzung und bleibt.
 - **Verschwundener Gastgeber**: `ParticipantReconnector.RunAsync` versucht es 40 Sekunden beim Gastgeber und geht dann
   den Plan durch: Der nächste Teilnehmer übernimmt die Sitzung (`IReconnectionClient.TakeOverAsync`), die anderen
   treten ihm bei, und ein Nachfolger, der dreimal nicht antwortet, wird übersprungen. Ein Gastgeber, der danach
@@ -226,8 +230,16 @@ Sitzung zieht zu ihm um.
 - Niemand vergleicht erneut einen Code: Der neue Gastgeber lässt die Teilnehmer ein, deren Schlüssel der frühere
   Gastgeber über den geschützten Kanal genannt hat, und die Teilnehmer fixieren den Schlüssel des neuen Gastgebers,
   den der frühere genannt hat.
-- Telefone folgen der Sitzung und übergeben ihre eigene, bieten aber nicht an, eine zu führen. Browser bieten nichts an
-  und folgen nicht (sie verbinden sich nicht neu): Bei einer Übergabe erfahren sie, dass die Sitzung endete.
+- **Tunnel**: Ein AmneziaWG-Tunnel führt von einem Teilnehmer nur zum Gastgeber, daher erreicht ein Teilnehmer, der
+  über ihn kam, den neuen Gastgeber womöglich nicht. Der Gastgeber kennt die Adresse, zu der jeder Teilnehmer kam
+  (`ParticipantView.ReachedAt`); die Desktop-Anwendung erkennt darunter die Adresse von `golether0`
+  (`TunnelWorkflow.IsHostTunnelAddress`) und nennt diese Teilnehmer vor einer Übergabe (`HandOverWarning`). Die
+  Übergabe selbst wird nicht verweigert.
+- Telefone folgen der Sitzung, übergeben ihre eigene und bieten an, eine mit bis zu 3 Personen zu führen (mit einem Raum
+  auf dem Rendezvous-Server der Sitzung, denn ein Telefon hat selten einen offenen Port). Ein Telefon, das die Sitzung
+  übernimmt (`ParticipantConnection`), öffnet sie mit `IHostConnection.OpenForSuccession`, und der Bildschirm wechselt
+  zur geführten Sitzung. Browser bieten nichts an und folgen nicht (sie verbinden sich nicht neu): Bei einer Übergabe
+  erfahren sie, dass die Sitzung endete.
 
 ## Einen Ordner zeigen
 

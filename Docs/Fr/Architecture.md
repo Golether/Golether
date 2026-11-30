@@ -218,14 +218,25 @@ déménage chez lui.
   participants avec `HostSession.Vouch` et répond. Les autres reçoivent `move`, et `ParticipantReconnector.FollowAsync`
   les y mène. L'hôte part (« Terminer » ou la fermeture de la fenêtre) ou rejoint le nouvel hôte comme participant (le
   menu d'une vignette). Ce qui est montré s'arrête pour tous : le fichier était chez l'ancien hôte.
+- Le nouvel hôte répond puis attend que l'ancien ferme la connexion (`ParticipantSession.WaitForReleaseAsync`, au plus
+  `SessionOptions.ReleaseTimeout`) : fermer en premier pendant que l'autre côté envoie encore réinitialise la
+  connexion, et la réponse pourrait se perdre. Un hôte qui garde la connexion n'a pas pris la réponse : le participant
+  ferme la séance qu'il a ouverte et reste.
 - **Hôte perdu** : `ParticipantReconnector.RunAsync` essaie de retrouver l'hôte pendant 40 secondes, puis suit le plan :
   le participant suivant reprend la séance (`IReconnectionClient.TakeOverAsync`), les autres le rejoignent, et un
   successeur qui ne répond pas trois fois est sauté. Un hôte qui revient ensuite trouve sa séance vide.
 - Personne ne compare de nouveau un code : le nouvel hôte laisse entrer les participants dont l'ancien hôte a donné les
   clés par le canal protégé, et les participants épinglent la clé du nouvel hôte que l'ancien a donnée.
-- Les téléphones suivent la séance et confient la leur, mais ne proposent pas d'en mener une. Les navigateurs ne
-  proposent rien et ne suivent pas (ils ne se reconnectent pas) : lors d'une passation, on leur dit que la séance est
-  terminée.
+- **Tunnels** : un tunnel AmneziaWG ne mène d'un participant qu'à l'hôte, donc un participant venu par lui risque de
+  ne pas atteindre le nouvel hôte. L'hôte connaît l'adresse à laquelle chaque participant est venu
+  (`ParticipantView.ReachedAt`) ; l'application de bureau y reconnaît l'adresse de `golether0`
+  (`TunnelWorkflow.IsHostTunnelAddress`) et nomme ces participants avant une passation (`HandOverWarning`). La
+  passation elle-même n'est pas refusée.
+- Les téléphones suivent la séance, confient la leur et proposent d'en mener une de 3 personnes au plus (avec une salle
+  sur le serveur de rendez-vous de la séance, car un téléphone a rarement un port ouvert). Un téléphone qui reprend la
+  séance (`ParticipantConnection`) l'ouvre avec `IHostConnection.OpenForSuccession`, et l'écran passe à la séance qu'il
+  mène. Les navigateurs ne proposent rien et ne suivent pas (ils ne se reconnectent pas) : lors d'une passation, on
+  leur dit que la séance est terminée.
 
 ## Montrer un dossier
 

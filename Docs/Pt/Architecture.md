@@ -213,13 +213,24 @@ para ele.
   com `HostSession.Vouch` e responde. Os outros recebem `move`, e `ParticipantReconnector.FollowAsync` leva-os até lá.
   O anfitrião sai («Terminar» ou fechar a janela) ou chega ao novo anfitrião como participante (o menu de um mosaico).
   O que está a ser mostrado para para todos: o ficheiro estava no anfitrião anterior.
+- O novo anfitrião responde e espera que o anterior feche a ligação (`ParticipantSession.WaitForReleaseAsync`, no
+  máximo `SessionOptions.ReleaseTimeout`): quem fecha primeiro enquanto o outro lado ainda envia reinicia a ligação, e
+  a resposta pode perder-se. Um anfitrião que mantém a ligação não aceitou a resposta: o participante fecha a sessão
+  que abriu e fica.
 - **Anfitrião perdido**: `ParticipantReconnector.RunAsync` tenta voltar ao anfitrião durante 40 segundos e depois segue
   o plano: o participante seguinte assume a sessão (`IReconnectionClient.TakeOverAsync`), os outros juntam-se a ele, e
   um sucessor que não responde três vezes é saltado. Um anfitrião que volte depois encontra a sua sessão vazia.
 - Ninguém volta a comparar um código: o novo anfitrião deixa entrar os participantes cujas chaves o anfitrião anterior
   indicou pelo canal protegido, e os participantes fixam a chave do novo anfitrião que o anterior indicou.
-- Os telemóveis seguem a sessão e passam a sua, mas não se oferecem para conduzir uma. Os navegadores não se oferecem
-  nem seguem (não voltam a ligar-se): numa passagem, é-lhes dito que a sessão terminou.
+- **Túneis**: um túnel AmneziaWG leva de um participante só ao anfitrião, por isso um participante que veio por ele
+  pode não chegar ao novo anfitrião. O anfitrião conhece o endereço a que cada participante chegou
+  (`ParticipantView.ReachedAt`); a aplicação de computador reconhece entre eles o de `golether0`
+  (`TunnelWorkflow.IsHostTunnelAddress`) e nomeia esses participantes antes de uma passagem (`HandOverWarning`). A
+  passagem em si não é recusada.
+- Os telemóveis seguem a sessão, passam a sua e oferecem-se para conduzir uma de até 3 pessoas (com uma sala no
+  servidor de encontro da sessão, porque um telemóvel raramente tem uma porta aberta). Um telemóvel que assume a sessão
+  (`ParticipantConnection`) abre-a com `IHostConnection.OpenForSuccession`, e o ecrã passa para a sessão que conduz. Os
+  navegadores não se oferecem nem seguem (não voltam a ligar-se): numa passagem, é-lhes dito que a sessão terminou.
 
 ## Mostrar uma pasta
 

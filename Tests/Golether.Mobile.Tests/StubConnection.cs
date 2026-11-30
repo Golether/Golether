@@ -16,6 +16,9 @@ internal sealed class StubConnection : IParticipantConnection
     /// <inheritdoc />
     public event EventHandler<AvatarUpdate>? AvatarReceived;
 
+    /// <inheritdoc />
+    public event EventHandler<IHostConnection>? Promoted;
+
     /// <summary>
     /// Gets or sets the state of the session.
     /// </summary>
@@ -45,8 +48,20 @@ internal sealed class StubConnection : IParticipantConnection
     /// </summary>
     public List<PlaybackRequest> Requests { get; } = [];
 
+    /// <summary>
+    /// Gets the invitation the phone followed to the new host, or <see langword="null"/>.
+    /// </summary>
+    public Invite? Followed { get; private set; }
+
     /// <inheritdoc />
     public Task JoinAsync(Invite invite, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <inheritdoc />
+    public Task FollowAsync(Invite invite, CancellationToken cancellationToken)
+    {
+        Followed = invite;
+        return Task.CompletedTask;
+    }
 
     /// <inheritdoc />
     public SessionSnapshot? GetSnapshot() => Snapshot;
@@ -84,6 +99,12 @@ internal sealed class StubConnection : IParticipantConnection
     /// Tells that the session changed.
     /// </summary>
     public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Tells that this device took the session over.
+    /// </summary>
+    /// <param name="host">The session it leads now.</param>
+    public void RaisePromoted(IHostConnection host) => Promoted?.Invoke(this, host);
 
     /// <summary>
     /// Delivers the picture of a participant.

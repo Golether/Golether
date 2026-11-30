@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
@@ -82,6 +83,9 @@ public sealed class TunnelWorkflow
     /// <param name="isInterfaceUp">
     /// Tells whether a tunnel interface is still up; <see langword="null"/> asks the network adapters of this machine.
     /// </param>
+    /// <param name="addressesOf">
+    /// Lists the addresses a tunnel interface has; <see langword="null"/> asks the network adapters of this machine.
+    /// </param>
     public TunnelWorkflow(
         DeviceIdentity identity,
         ITunnelStore store,
@@ -90,9 +94,11 @@ public sealed class TunnelWorkflow
         TimeProvider timeProvider,
         IReadOnlyList<string>? stunServers = null,
         string? raisedStatePath = null,
-        Func<string, bool>? isInterfaceUp = null)
+        Func<string, bool>? isInterfaceUp = null,
+        Func<string, IReadOnlyCollection<IPAddress>>? addressesOf = null)
     {
         _isInterfaceUp = isInterfaceUp ?? IsAdapterPresent;
+        _addressesOf = addressesOf ?? ReadAdapterAddresses;
         _raisedStatePath = raisedStatePath;
         _identity = identity ?? throw new ArgumentNullException(nameof(identity));
         _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -123,6 +129,17 @@ public sealed class TunnelWorkflow
     /// Tells whether a tunnel interface is still up.
     /// </summary>
     private readonly Func<string, bool> _isInterfaceUp;
+
+    /// <summary>
+    /// Lists the addresses a tunnel interface has.
+    /// </summary>
+    private readonly Func<string, IReadOnlyCollection<IPAddress>> _addressesOf;
+
+    /// <summary>
+    /// The addresses of this machine already checked against the tunnel of the host: an address does not move from one
+    /// adapter to another while people are connected to it, and the adapters are slow to list.
+    /// </summary>
+    private readonly ConcurrentDictionary<IPAddress, bool> _hostTunnelAddresses = new();
 
     /// <summary>
     /// Checks whether the AmneziaWG tools are installed.
@@ -342,14 +359,57 @@ public sealed class TunnelWorkflow
         try
         {
             return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
-                .Any(adapter => string.Equals(adapter.Name, interfaceName, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(adapter.Description, interfaceName, StringComparison.OrdinalIgnoreCase));
+                .Any(adapter => IsNamed(adapter, interfaceName));
         }
         catch (System.Net.NetworkInformation.NetworkInformationException)
         {
             return true;
         }
     }
+
+    /// <summary>
+    /// Tells whether an address of this machine belongs to the tunnel of the host: a participant that came to it came
+    /// through the tunnel, which leads to this device only, and cannot follow the session to another host that way.
+    /// </summary>
+    /// <param name="address">The address of this machine a participant came to.</param>
+    /// <returns><see langword="true"/> when the address is the one of the host tunnel.</returns>
+    public bool IsHostTunnelAddress(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+
+        var local = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+        return _hostTunnelAddresses.GetOrAdd(local, a => _addressesOf(HOST_INTERFACE_NAME).Contains(a));
+    }
+
+    /// <summary>
+    /// Lists the addresses of a tunnel interface of this machine.
+    /// </summary>
+    /// <param name="interfaceName">The interface name.</param>
+    /// <returns>The addresses, empty when the interface is not there or the adapters cannot be listed.</returns>
+    private static IReadOnlyCollection<IPAddress> ReadAdapterAddresses(string interfaceName)
+    {
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .Where(adapter => IsNamed(adapter, interfaceName))
+                .SelectMany(adapter => adapter.GetIPProperties().UnicastAddresses.Select(unicast => unicast.Address))
+                .ToArray();
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Tells whether a network adapter is the tunnel interface: a raised AmneziaWG tunnel is an adapter named after it.
+    /// </summary>
+    /// <param name="adapter">The adapter.</param>
+    /// <param name="interfaceName">The interface name.</param>
+    /// <returns><see langword="true"/> when the adapter carries the name.</returns>
+    private static bool IsNamed(System.Net.NetworkInformation.NetworkInterface adapter, string interfaceName)
+        => string.Equals(adapter.Name, interfaceName, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(adapter.Description, interfaceName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Gets the tunnels this application raised and has not brought down yet.

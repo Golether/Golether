@@ -221,15 +221,26 @@ public sealed class HostingTests : IDisposable
     }
 
     /// <summary>
-    /// The host that leaves may hand the session to a guest that can lead the others: the guest is chosen in a list,
-    /// nothing is chosen before a pick, and the phone leaves once the session is handed over.
+    /// The host that leaves may hand the session to a guest that can lead the others: the guest is chosen in a list
+    /// that shows a guest that cannot lead too, nothing is chosen before a pick, and the phone leaves once the session
+    /// is handed over.
     /// </summary>
     /// <returns>A task that completes when the test ends.</returns>
     [Fact]
     public async Task Leave_HandsTheSessionToTheChosenGuest()
     {
         await StartHostingAsync(film: "/opened/1/Film.mkv");
-        Assert.False(_model.CanHandOver);
+
+        // A guest that cannot lead (an earlier version, a browser, a phone) is shown in the choice, but cannot be
+        // chosen: the hand-over is offered whenever somebody else is in the session.
+        Assert.True(_model.CanHandOver);
+        _model.AskHandOverCommand.Execute(null);
+        var unable = Assert.Single(_model.HostChoice!.Candidates);
+        Assert.False(unable.CanLead);
+        Assert.False(_model.HostChoice.HasCandidates);
+        _model.HostChoice.Selected = unable;
+        Assert.False(_model.HostChoice.CanChoose);
+        _model.CancelHandOverCommand.Execute(null);
 
         var snapshot = Snapshot();
         _services.Host.Snapshot = snapshot with { Participants = [snapshot.Participants[0], snapshot.Participants[1] with { HostLimit = 5 }] };
@@ -250,7 +261,44 @@ public sealed class HostingTests : IDisposable
         await _model.ConfirmHandOverCommand.ExecuteAsync(null);
 
         Assert.Equal([_guest], _services.Host.HandedTo);
+        Assert.Equal([false], _services.Host.Stayed);
         Assert.True(_services.Host.IsDisposed);
+    }
+
+    /// <summary>
+    /// The host makes a guest the host from the menu of the guest and stays: a guest that cannot lead says why, the
+    /// host is asked first, and after the hand-over the phone comes to the new host as a participant.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task MakeHost_AsksFirst_AndTheHostStaysAsAParticipant()
+    {
+        await StartHostingAsync(film: "/opened/1/Film.mkv");
+        var guest = _model.Participants.Single(p => p.PeerId == _guest);
+        Assert.False(guest.CanBecomeHost);
+        Assert.Equal(Texts.Get("ChooseHost.UnsupportedVersion"), guest.HostRefusal);
+
+        var snapshot = Snapshot();
+        _services.Host.Snapshot = snapshot with { Participants = [snapshot.Participants[0], snapshot.Participants[1] with { HostLimit = HostConnection.MAX_PARTICIPANTS }] };
+        _services.Host.RaiseChanged();
+        Assert.True(guest.CanBecomeHost);
+        Assert.Null(guest.HostRefusal);
+
+        await guest.MakeHostCommand.ExecuteAsync(null);
+        Assert.Same(guest, _model.MakeHostAsked);
+        Assert.Equal(Texts.Format("Main.MakeHost.Confirm.Text", "Олег"), _model.MakeHostText);
+        _model.CancelMakeHostCommand.Execute(null);
+        Assert.Empty(_services.Host.HandedTo);
+
+        await guest.MakeHostCommand.ExecuteAsync(null);
+        await _model.ConfirmMakeHostCommand.ExecuteAsync(null);
+
+        Assert.Equal([_guest], _services.Host.HandedTo);
+        Assert.Equal([true], _services.Host.Stayed);
+        Assert.True(_services.Host.IsDisposed);
+        Assert.Same(_services.Host.Successor, _services.Connection.Followed);
+        Assert.False(_model.IsHost);
+        Assert.Null(_model.MakeHostAsked);
     }
 
     /// <summary>
@@ -329,6 +377,62 @@ public sealed class HostingTests : IDisposable
     [Fact]
     public async Task Participant_HasNoHostTools()
     {
+        await JoinAsParticipantAsync();
+        _model.ShowInvitationCommand.Execute(null);
+
+        Assert.True(_model.IsWatch);
+        Assert.False(_model.IsHost);
+        Assert.Null(_model.Invitation);
+        Assert.All(_model.Participants, p => Assert.False(p.CanModerate));
+    }
+
+    /// <summary>
+    /// A participant the session was handed to leads it from then on: the screen follows the session it opened, with
+    /// the tools of a host, and the place it had as a participant is closed.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task Participant_TheSessionWasHandedTo_LeadsIt()
+    {
+        await JoinAsParticipantAsync();
+        Assert.NotNull(_services.Prompt);
+        _services.Host.Snapshot = new SessionSnapshot
+        {
+            IsHost = true,
+            State = SessionState.Active,
+            SessionName = "Киновечер",
+            HostPeerId = _services.Identity.PeerId,
+            Participants =
+            [
+                new ParticipantView(new ParticipantInfo(_services.Identity.PeerId, "Катя", true), null, true),
+                new ParticipantView(new ParticipantInfo(_guest, "Олег", false), null, false),
+            ],
+        };
+
+        _services.Connection.RaisePromoted(_services.Host);
+
+        Assert.True(_model.IsHost);
+        Assert.True(_model.IsWatch);
+        Assert.True(_services.Connection.IsDisposed);
+        Assert.False(_services.Host.IsDisposed);
+        Assert.True(_model.Participants.Single(p => p.PeerId == _guest).CanModerate);
+
+        // Nothing is shown yet: the new host is called to choose, and nothing can be started meanwhile.
+        Assert.True(_model.NeedsChoice);
+        Assert.False(_model.HasFilm);
+
+        // The user is told that they lead the others now, until they read it.
+        Assert.True(_model.IsLeadTaken);
+        _model.CloseLeadTakenCommand.Execute(null);
+        Assert.False(_model.IsLeadTaken);
+    }
+
+    /// <summary>
+    /// Joins a session of another host by an invitation: the host, this device and Олег are in it.
+    /// </summary>
+    /// <returns>A task that completes when the device is in the session.</returns>
+    private async Task JoinAsParticipantAsync()
+    {
         await _model.StartAsync();
         var host = PeerId.Parse(new string('c', 64));
         _services.Connection.Snapshot = new SessionSnapshot
@@ -356,12 +460,6 @@ public sealed class HostingTests : IDisposable
         }.ToLink();
 
         await _model.JoinCommand.ExecuteAsync(null);
-        _model.ShowInvitationCommand.Execute(null);
-
-        Assert.True(_model.IsWatch);
-        Assert.False(_model.IsHost);
-        Assert.Null(_model.Invitation);
-        Assert.All(_model.Participants, p => Assert.False(p.CanModerate));
     }
 
     /// <summary>

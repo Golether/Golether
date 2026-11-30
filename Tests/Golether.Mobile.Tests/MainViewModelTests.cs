@@ -3,6 +3,7 @@ using Golether.Client.Services;
 using Golether.Core.Data.Enums;
 using Golether.Core.Enums;
 using Golether.Core.Identity;
+using Golether.Core.Media;
 using Golether.Core.Networking;
 using Golether.Core.Playback;
 using Golether.Core.Session;
@@ -32,6 +33,11 @@ public sealed class MainViewModelTests : IDisposable
     private static readonly PeerId _self = PeerId.Parse(new string('a', 64));
 
     /// <summary>
+    /// The film the host shows.
+    /// </summary>
+    private static readonly MediaDescriptor _film = new() { FileName = "Film.mkv", Length = 1024, QuickId = "quick" };
+
+    /// <summary>
     /// The system.
     /// </summary>
     private readonly IMobilePlatform _platform = Substitute.For<IMobilePlatform>();
@@ -59,6 +65,26 @@ public sealed class MainViewModelTests : IDisposable
 
     /// <inheritdoc />
     public void Dispose() => _services.Dispose();
+
+    /// <summary>
+    /// The screen learns when the application leaves the screen and comes back: a panel asked for while it was away
+    /// (a participant who knocks) waits for the return.
+    /// </summary>
+    [Fact]
+    public void IsOnScreen_FollowsThePlatform()
+    {
+        var changes = new List<string?>();
+        _model.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        _platform.IsOnScreen.Returns(false);
+        _platform.IsOnScreenChanged += Raise.Event();
+        Assert.False(_model.IsOnScreen);
+
+        _platform.IsOnScreen.Returns(true);
+        _platform.IsOnScreenChanged += Raise.Event();
+        Assert.True(_model.IsOnScreen);
+        Assert.Equal(2, changes.Count(c => c == nameof(MainViewModel.IsOnScreen)));
+    }
 
     /// <summary>
     /// The application opens on the join screen with the name it remembers.
@@ -374,6 +400,27 @@ public sealed class MainViewModelTests : IDisposable
     }
 
     /// <summary>
+    /// Before the host chose a film, the participant learns why nothing plays, and neither a start nor a move goes to
+    /// the host: it would only make everybody wait.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task NoFilm_NothingIsStartedAndTheParticipantIsTold()
+    {
+        await JoinAsync(SessionState.Active);
+        _services.Connection.Snapshot = Snapshot(SessionState.Active) with { Media = null };
+        _services.Connection.RaiseChanged();
+
+        _model.TogglePlayCommand.Execute(null);
+        _model.SkipForwardCommand.Execute(null);
+
+        Assert.False(_model.HasFilm);
+        Assert.True(_model.AwaitsChoice);
+        Assert.False(_model.NeedsChoice);
+        Assert.Empty(_services.Connection.Requests);
+    }
+
+    /// <summary>
     /// An invitation from a link does not disturb a running session.
     /// </summary>
     /// <returns>A task that completes when the test ends.</returns>
@@ -671,6 +718,7 @@ public sealed class MainViewModelTests : IDisposable
         State = state,
         SessionName = "Киновечер",
         HostPeerId = _host,
+        Media = _film,
         Participants =
         [
             new ParticipantView(new ParticipantInfo(_host, "Хост", true), null, false),

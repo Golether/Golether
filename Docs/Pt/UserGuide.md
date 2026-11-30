@@ -267,9 +267,16 @@ todos**. Escolha o participante na lista (o escolhido acende-se em turquesa) e p
 com o novo anfitrião e você sai. **Cancelar** deixa a sessão consigo.
 
 Na troca de anfitrião, o que está a ser mostrado para para todos: o novo anfitrião mostra os seus próprios filmes e
-fotografias, com tudo o que um anfitrião pode fazer. Só é oferecido quem consegue conduzir todos: um computador conduz
-até 5 pessoas, um telemóvel até 3. Os participantes num navegador ou com uma versão anterior do Golether não podem ser
-anfitriões e são desligados na troca.
+fotografias, com tudo o que um anfitrião pode fazer. A lista mostra todos, mas só se pode escolher quem consegue
+conduzir todos: um computador conduz até 5 pessoas, um telemóvel até 3. Os participantes num navegador ou com uma
+versão anterior do Golether não podem ser anfitriões e são desligados na troca.
+
+Num telemóvel, o mesmo está no painel de um participante (toque no mosaico dele) e ao sair: **Nomear anfitrião**. Quem
+passa a ser anfitrião, num computador ou num telemóvel, é avisado por uma mensagem.
+
+Se houver participantes ligados a si pelo seu túnel AmneziaWG, a confirmação e a lista dizem os seus nomes: o túnel só
+leva até si, por isso podem não chegar ao novo anfitrião e sair da sessão. O mesmo lhes pode acontecer se o anfitrião
+se perder.
 
 Se a aplicação do anfitrião fechar inesperadamente ou a ligação dele se perder, os participantes esperam por ele
 40 segundos. Depois passa a anfitrião quem entrou primeiro de entre os que podem conduzir, e os outros passam para ele

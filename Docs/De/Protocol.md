@@ -34,7 +34,7 @@ camelCase. G ist der Gastgeber, T ein Teilnehmer.
 | `rejected` | G → T | `reason`, `message` | Ablehnung, die Verbindung wird geschlossen |
 | `ping` | T → G | `clientSendTime` | eine Uhrenprobe (t0, µs) |
 | `pong` | G → T | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
-| `request` | T → G | `request: {kind, position}` | eine Absicht: `0` abspielen, `1` Pause, `2` springen, `3` abspielen, ohne auf Nicht-Bereite zu warten |
+| `request` | T → G | `request: {kind, position}` | eine Absicht: `0` abspielen, `1` Pause, `2` springen, `3` abspielen, ohne auf Nicht-Bereite zu warten; verworfen, solange kein Film offen ist |
 | `state` | G → alle | `state: PlaybackState` | der maßgebliche Zustand |
 | `status` | T → G | `status: ParticipantStatus` | einmal pro Sekunde; der Gastgeber ersetzt `peerId` durch die geprüfte |
 | `participants` | G → alle | `participants[]`, `statuses[]` | einmal pro Sekunde und bei Änderungen |
@@ -158,6 +158,9 @@ Browser schickt kein Angebot und folgt nicht.
 - **Übergabe.** Der Gastgeber schickt `promote` an den gewählten Teilnehmer und wartet bis zu 20 s auf `promoted`. Mit
   `accepted` schickt er `move` an alle anderen, die folgen, und schließt seine Sitzung; wer nicht folgt, bekommt `bye`.
   Ein Gastgeber, der bleibt, kommt wie die anderen zum neuen.
+  Der Teilnehmer, der geantwortet hat, geht erst, wenn der Gastgeber die Verbindung geschlossen hat (bis zu 15 s):
+  Schlösse er zuerst, könnte die Verbindung samt `promoted` zurückgesetzt werden. Ein Gastgeber, der die Verbindung
+  behält, hat die Antwort nicht angenommen, und der Teilnehmer bleibt.
 - **Eintritt.** Der neue Gastgeber lässt die in `promote` (bei einer Übernahme im Plan) genannten Teilnehmer an ihren
   Schlüsseln ein, ohne Einladung und ohne seinen Nutzer zu fragen; `hello` und die Zahlen des Codes laufen wie üblich,
   das Token wird nicht geprüft. Der Weg zum neuen Gastgeber ist eine Einladung aus `move`: sein Schlüssel, seine

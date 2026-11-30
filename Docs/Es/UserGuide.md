@@ -268,9 +268,16 @@ La sesión no tiene por qué terminar cuando te vas. En el menú del recuadro de
 sesión sigue con el nuevo anfitrión y tú sales. **Cancelar** deja la sesión contigo.
 
 Al cambiar de anfitrión, lo que se muestra se detiene para todos: el nuevo anfitrión muestra sus propias películas y
-fotos, con todo lo que puede hacer un anfitrión. Solo se ofrece a quien puede llevar a todos: un ordenador lleva hasta
-5 personas y un teléfono hasta 3. Los participantes en un navegador o con una versión anterior de Golether no pueden
-ser anfitriones y se desconectan en el cambio.
+fotos, con todo lo que puede hacer un anfitrión. La lista muestra a todos, pero solo se puede elegir a quien puede
+llevar a todos: un ordenador lleva hasta 5 personas y un teléfono hasta 3. Los participantes en un navegador o con una
+versión anterior de Golether no pueden ser anfitriones y se desconectan en el cambio.
+
+En un teléfono, lo mismo está en el panel de un participante (toca su recuadro) y al salir: **Nombrar anfitrión**.
+Quien pasa a ser anfitrión, en un ordenador o en un teléfono, recibe un mensaje que se lo dice.
+
+Si hay participantes conectados a ti por tu túnel AmneziaWG, la confirmación y la lista los nombran: el túnel solo
+lleva a ti, así que puede que no lleguen al nuevo anfitrión y salgan de la sesión. Lo mismo les puede pasar si se
+pierde el anfitrión.
 
 Si la aplicación del anfitrión se cierra de forma inesperada o se pierde su conexión, los participantes lo esperan
 40 segundos. Después pasa a ser anfitrión quien se unió primero de entre los que pueden llevar la sesión, y los demás

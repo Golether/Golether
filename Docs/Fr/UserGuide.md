@@ -273,9 +273,17 @@ turquoise) et appuyez sur **Choisir** : la séance continue avec le nouvel hôte
 la séance.
 
 Au changement d'hôte, ce qui est montré s'arrête pour tous : le nouvel hôte montre ses propres films et photos, avec
-tout ce que peut faire un hôte. Seul un participant capable de mener tout le monde est proposé : un ordinateur mène
-jusqu'à 5 personnes, un téléphone jusqu'à 3. Les participants dans un navigateur ou avec une version antérieure de
-Golether ne peuvent pas devenir l'hôte et sont déconnectés au changement.
+tout ce que peut faire un hôte. La liste montre tout le monde, mais seul un participant capable de mener tout le monde
+peut être choisi : un ordinateur mène jusqu'à 5 personnes, un téléphone jusqu'à 3. Les participants dans un navigateur
+ou avec une version antérieure de Golether ne peuvent pas devenir l'hôte et sont déconnectés au changement.
+
+Sur un téléphone, on retrouve la même chose dans le panneau d'un participant (touchez sa vignette) : **Désigner comme
+hôte**, et en partant **Désigner un hôte**. Celui qui devient l'hôte, sur un ordinateur ou un téléphone, en est averti
+par un message.
+
+Si des participants vous ont rejoint par votre tunnel AmneziaWG, la confirmation et la liste les nomment : le tunnel
+ne mène qu'à vous, ils risquent donc de ne pas rejoindre le nouvel hôte et de quitter la séance. La même chose peut
+leur arriver si l'hôte est perdu.
 
 Si l'application de l'hôte se ferme de façon inattendue ou si sa connexion est perdue, les participants l'attendent
 40 secondes. Ensuite, celui qui a rejoint le premier parmi ceux qui peuvent mener devient l'hôte, et les autres

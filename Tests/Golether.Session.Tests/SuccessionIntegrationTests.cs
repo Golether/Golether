@@ -116,6 +116,8 @@ public sealed class SuccessionIntegrationTests : IAsyncLifetime
         await other.JoinAsync(Invite(), token);
         await WaitUntilAsync(() => _host.GetSnapshot().Participants.Any(p => p.Info.PeerId == _next.PeerId && p.HostLimit == 5), token);
         Assert.Equal(0, _host.GetSnapshot().Participants.Single(p => p.Info.PeerId == _other.PeerId).HostLimit);
+        // The host knows the address each one came to: a participant of its tunnel comes to the address of the tunnel.
+        Assert.Equal(System.Net.IPAddress.Loopback, _host.GetSnapshot().Participants.Single(p => p.Info.PeerId == _other.PeerId).ReachedAt);
 
         var target = await _host.HandOverAsync(_next.PeerId, hostStays: true, token);
 
@@ -134,6 +136,72 @@ public sealed class SuccessionIntegrationTests : IAsyncLifetime
         Assert.Equal("Вечер кино", _newHost!.SessionName);
         await _nextPrompt.DidNotReceive().AskAsync(Arg.Any<AdmissionRequest>(), Arg.Any<CancellationToken>());
         await using var adopted = client.Adopted!;
+    }
+
+    /// <summary>
+    /// The new host leaves its participant session right after it answers, as the applications do: the host sees the
+    /// end of that connection together with the answer and still hands the session over.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task HandOver_SuccessorThatLeavesAtOnce_TakesTheSession()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var next = CreateGuest(_next, "Марина", Offer());
+        next.PromotionRequested += (_, request) => _ = Task.Run(async () =>
+        {
+            await PromoteAsync(next, request);
+            await next.DisposeAsync();
+        });
+        await next.JoinAsync(Invite(), token);
+        await WaitUntilAsync(() => _host.GetSnapshot().Participants.Any(p => p.HostLimit > 0), token);
+
+        var target = await _host.HandOverAsync(_next.PeerId, hostStays: true, token);
+
+        Assert.Equal(_next.PeerId, target.PeerId);
+        await next.DisposeAsync();
+    }
+
+    /// <summary>
+    /// The new host waits after its answer until the host lets it go: the host hands the session over and leaves, and
+    /// only that ends the connection of the new host.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task HandOver_TheHostLetsTheSuccessorGo()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var next = CreateGuest(_next, "Марина", Offer());
+        Task<bool>? released = null;
+        next.PromotionRequested += (_, request) => released = Task.Run(async () =>
+        {
+            await PromoteAsync(next, request);
+            return await next.WaitForReleaseAsync(token);
+        });
+        await next.JoinAsync(Invite(), token);
+        await WaitUntilAsync(() => _host.GetSnapshot().Participants.Any(p => p.HostLimit > 0), token);
+
+        await _host.HandOverAsync(_next.PeerId, hostStays: false, token);
+        Assert.False(released!.IsCompleted);
+        await _host.DisposeAsync();
+
+        Assert.True(await released);
+        Assert.Equal(SessionState.Ended, next.GetSnapshot().State);
+    }
+
+    /// <summary>
+    /// A host that keeps the connection after the answer did not take it: the participant is not let go and stays.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task WaitForRelease_HostKeepsTheConnection_IsFalse()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var next = CreateGuest(_next, "Марина", Offer(), options: _options with { ReleaseTimeout = TimeSpan.FromMilliseconds(300) });
+        await next.JoinAsync(Invite(), token);
+
+        Assert.False(await next.WaitForReleaseAsync(token));
+        Assert.Equal(SessionState.Active, next.GetSnapshot().State);
     }
 
     /// <summary>
@@ -278,8 +346,9 @@ public sealed class SuccessionIntegrationTests : IAsyncLifetime
     /// <param name="name">The name of the participant.</param>
     /// <param name="offer">Its offer to lead, or <see langword="null"/>.</param>
     /// <param name="follows">Whether it follows the session to another host.</param>
+    /// <param name="options">Its timings, or <see langword="null"/> for the fast ones of these tests.</param>
     /// <returns>The session.</returns>
-    private static ParticipantSession CreateGuest(DeviceIdentity identity, string name, HostOffer? offer, bool follows = true)
+    private static ParticipantSession CreateGuest(DeviceIdentity identity, string name, HostOffer? offer, bool follows = true, SessionOptions? options = null)
         => new(
             identity.PeerId,
             new TlsPeerConnector(identity, _transport),
@@ -288,7 +357,7 @@ public sealed class SuccessionIntegrationTests : IAsyncLifetime
             SystemMonotonicClock.Instance,
             TimeProvider.System,
             name,
-            _options)
+            options ?? _options)
         {
             FollowsMoves = follows,
             Candidacy = offer,

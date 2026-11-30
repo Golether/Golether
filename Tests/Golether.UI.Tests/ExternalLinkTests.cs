@@ -6,6 +6,7 @@ using Golether.Core.Data.Enums;
 using Golether.Core.Data.Stores;
 using Golether.Core.Identity;
 using Golether.Core.Networking;
+using Golether.Localization;
 using Golether.Media.Conference;
 using Golether.Security.Invites;
 using Golether.UI.Enums;
@@ -377,6 +378,21 @@ public sealed class ExternalLinkTests
         await _dialogs.Received(1).ShowMessageAsync("Ведущий завершил сеанс", string.Empty);
         await _dialogs.Received(1).ShowMessageAsync("Ведущий исключил вас из сеанса", "Попросите новое приглашение.");
         Assert.False(viewModel.IsInSession);
+    }
+
+    /// <summary>
+    /// A participant the session was handed to, or that took over a lost one, is told that it leads the others now:
+    /// nothing else on the screen says so.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task LeadTaken_IsToldToTheUser()
+    {
+        CreateViewModel();
+
+        _session.LeadTaken += Raise.Event();
+
+        await _dialogs.Received(1).ShowMessageAsync(Texts.Get("Main.YouLead.Title"), Texts.Get("Main.YouLead.Text"));
     }
 
     /// <summary>

@@ -10,16 +10,20 @@
         Width="460" SizeToContent="Height" CanResize="False"
         WindowStartupLocation="CenterOwner" Icon="/Assets/golether.ico">
   <!--
-    The participants that can lead the others, as a list: the one picked is lit in the teal of the project, and only
-    then can it be chosen.
+    Every other participant, as a list: the one picked is lit in the teal of the project, and only then can it be
+    chosen. A participant that cannot lead the others is shown dimmed, with why, and cannot be picked.
   -->
   <Window.Styles>
-    <Style Selector="ListBox.candidates ListBoxItem">
+    <Style Selector="ListBox.candidates ListBoxItem" x:DataType="client:HostChoiceItem">
       <Setter Property="Padding" Value="10,8" />
       <Setter Property="Margin" Value="0,0,0,4" />
       <Setter Property="CornerRadius" Value="6" />
       <Setter Property="BorderThickness" Value="1" />
       <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="IsEnabled" Value="{Binding CanLead}" />
+    </Style>
+    <Style Selector="ListBox.candidates ListBoxItem:disabled">
+      <Setter Property="Opacity" Value="0.6" />
     </Style>
     <Style Selector="ListBox.candidates ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{StaticResource GoletherSecureTint}" />
@@ -44,25 +48,36 @@
     </Border>
     <StackPanel Margin="22,18,22,18" Spacing="12">
       <TextBlock TextWrapping="Wrap" Classes="muted" Text="{loc:Loc ChooseHost.Text}" />
+      <!-- Nobody can lead: the list stays, so the host sees who is there, and this says why nobody is offered. -->
+      <TextBlock x:Name="NoSuccessorText" TextWrapping="Wrap" Foreground="{StaticResource GoletherAccent}"
+                 Text="{loc:Loc Main.Leave.NoSuccessor}" IsVisible="{Binding !HasCandidates}" />
       <ListBox x:Name="CandidateList" Classes="candidates" ItemsSource="{Binding Candidates}" SelectedItem="{Binding Selected}" SelectionMode="Single"
                Background="Transparent" MaxHeight="300">
         <ListBox.ItemTemplate>
-          <DataTemplate x:DataType="client:ParticipantItemViewModel">
+          <DataTemplate x:DataType="client:HostChoiceItem">
             <StackPanel Orientation="Horizontal" Spacing="10">
               <Panel Width="28" Height="28">
-                <Border CornerRadius="14" Background="{Binding AvatarColor, Converter={x:Static clientControls:ColorTextBrushConverter.Instance}}">
-                  <TextBlock Text="{Binding Initial}" FontSize="12" FontWeight="Bold" Foreground="#0A0F11"
+                <Border CornerRadius="14" Background="{Binding Participant.AvatarColor, Converter={x:Static clientControls:ColorTextBrushConverter.Instance}}">
+                  <TextBlock Text="{Binding Participant.Initial}" FontSize="12" FontWeight="Bold" Foreground="#0A0F11"
                              HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
-                <Border CornerRadius="14" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
-                  <Image Source="{Binding AvatarImage}" Stretch="UniformToFill" />
+                <Border CornerRadius="14" ClipToBounds="True" IsVisible="{Binding Participant.HasAvatar}">
+                  <Image Source="{Binding Participant.AvatarImage}" Stretch="UniformToFill" />
                 </Border>
               </Panel>
-              <TextBlock Classes="name" Text="{Binding Name}" VerticalAlignment="Center" FontWeight="SemiBold" />
+              <StackPanel VerticalAlignment="Center" Spacing="1">
+                <TextBlock Classes="name" Text="{Binding Participant.Name}" FontWeight="SemiBold" />
+                <TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" MaxWidth="340" Text="{Binding Refusal}"
+                           IsVisible="{Binding !CanLead}" />
+              </StackPanel>
             </StackPanel>
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+      <!-- Somebody came through the tunnel of this host: it leads here only, so they may drop out after the change. -->
+      <TextBlock x:Name="TunnelWarningText" TextWrapping="Wrap" Foreground="{StaticResource GoletherAccent}"
+                 Text="{Binding TunnelWarning}"
+                 IsVisible="{Binding TunnelWarning, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
     </StackPanel>
   </DockPanel>
 </Window>

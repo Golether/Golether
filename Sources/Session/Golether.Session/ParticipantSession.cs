@@ -254,6 +254,11 @@ public sealed class ParticipantSession : IAsyncDisposable
     private SessionState _state = SessionState.Connecting;
 
     /// <summary>
+    /// Completes when the session ends, whatever the way.
+    /// </summary>
+    private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    /// <summary>
     /// The session name.
     /// </summary>
     private string _sessionName = string.Empty;
@@ -556,6 +561,28 @@ public sealed class ParticipantSession : IAsyncDisposable
     {
         var channel = _channel ?? throw new InvalidOperationException(Texts.Get("Session.Error.NotJoined"));
         await SendAsync(channel, new PromotedMessage(endpoints is not null, endpoints ?? [], room), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits, after this device answered that it leads the session, until the host lets it go: the host closes the
+    /// connection once it sent the others on. Leaving at once would close this end while the host still sends, the
+    /// connection would be reset, and the host could lose the answer and keep the session.
+    /// </summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns><see langword="true"/> when the connection ended; <see langword="false"/> when the host kept it for
+    /// <see cref="SessionOptions.ReleaseTimeout"/>, so it did not take the answer.</returns>
+    public async Task<bool> WaitForReleaseAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _ended.Task.WaitAsync(_options.ReleaseTimeout, _timeProvider, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -2106,6 +2133,11 @@ public sealed class ParticipantSession : IAsyncDisposable
         lock (_gate)
         {
             _state = state;
+        }
+
+        if (state == SessionState.Ended)
+        {
+            _ended.TrySetResult();
         }
 
         Changed?.Invoke(this, EventArgs.Empty);

@@ -83,8 +83,9 @@ public interface IMobileServices
     /// <param name="conference">The cameras and voices.</param>
     /// <param name="current">What follows the session of the moment.</param>
     /// <param name="displayName">The name shown to others.</param>
+    /// <param name="prompt">Asks the user whether a participant may come in once this device leads the session.</param>
     /// <returns>The connection, not connected yet.</returns>
-    IParticipantConnection CreateConnection(IConferenceMedia conference, CurrentSession current, string displayName);
+    IParticipantConnection CreateConnection(IConferenceMedia conference, CurrentSession current, string displayName, IAdmissionPrompt prompt);
 
     /// <summary>
     /// Prepares a session this device hosts.

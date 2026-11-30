@@ -109,8 +109,8 @@ public sealed class AvaloniaDialogService : IDialogService
         => await new MessageDialog(title, message, acceptText).ShowDialog<bool?>(ActiveOwner) == true;
 
     /// <inheritdoc />
-    public async Task<LeaveChoice> AskLeaveAsHostAsync(bool canHandOver)
-        => await new LeaveHostDialog(canHandOver).ShowDialog<LeaveChoice?>(ActiveOwner) ?? LeaveChoice.Stay;
+    public async Task<LeaveChoice> AskLeaveAsHostAsync()
+        => await new LeaveHostDialog().ShowDialog<LeaveChoice?>(ActiveOwner) ?? LeaveChoice.Stay;
 
     /// <inheritdoc />
     public async Task<PeerId?> ChooseHostAsync(ChooseHostViewModel viewModel)

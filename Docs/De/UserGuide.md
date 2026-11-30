@@ -275,9 +275,17 @@ drücken oder das Fenster schließen, während andere in der Sitzung sind, biete
 Ihnen.
 
 Beim Wechsel des Gastgebers endet für alle, was gezeigt wird: Der neue Gastgeber zeigt seine eigenen Filme und Fotos,
-mit allem, was ein Gastgeber kann. Angeboten wird nur, wer alle führen kann: Ein Computer führt bis zu 5 Personen, ein
-Telefon bis zu 3. Teilnehmer im Browser oder mit einer älteren Version von Golether können nicht Gastgeber werden und
-werden beim Wechsel getrennt.
+mit allem, was ein Gastgeber kann. Aufgeführt werden alle, wählen lässt sich aber nur, wer alle führen kann: Ein
+Computer führt bis zu 5 Personen, ein Telefon bis zu 3. Teilnehmer im Browser oder mit einer älteren Version von
+Golether können nicht Gastgeber werden und werden beim Wechsel getrennt.
+
+Auf einem Telefon finden Sie dasselbe im Bereich eines Teilnehmers (tippen Sie auf seine Kachel): **Zum Gastgeber
+machen**, und beim Gehen **Gastgeber bestimmen**. Wer Gastgeber wird, am Computer oder am Telefon, erfährt es aus einer
+Meldung.
+
+Sind Teilnehmer über Ihren AmneziaWG-Tunnel mit Ihnen verbunden, nennen die Bestätigung und die Liste sie beim Namen:
+Der Tunnel führt nur zu Ihnen, daher erreichen sie den neuen Gastgeber womöglich nicht und fallen aus der Sitzung.
+Dasselbe kann ihnen passieren, wenn der Gastgeber verschwindet.
 
 Schließt sich die Anwendung des Gastgebers unerwartet oder bricht seine Verbindung ab, warten die Teilnehmer
 40 Sekunden auf ihn. Dann wird Gastgeber, wer von denen, die führen können, zuerst beigetreten ist, und die anderen

@@ -261,9 +261,16 @@ Pick the participant in the list (the one you picked is lit in teal) and press *
 the new host, and you leave. **Cancel** keeps the session with you.
 
 At the change of host what is shown stops for everybody: the new host shows their own films and photos, with
-everything a host can do. Only a participant who can lead everybody is offered: a computer leads up to 5 people, a
-phone up to 3. Participants in a browser or with an earlier version of Golether cannot become the host and are
-disconnected at the change.
+everything a host can do. Everybody is listed, but only a participant who can lead everybody can be chosen: a computer
+leads up to 5 people, a phone up to 3. Participants in a browser or with an earlier version of Golether cannot become
+the host and are disconnected at the change.
+
+On a phone the same is in the panel of a participant (tap their tile): **Appoint as host**, and **Appoint a host**
+when you leave. Whoever becomes the host, on a computer or a phone, is told so in a message.
+
+If participants came to you through your AmneziaWG tunnel, the confirmation and the list name them: the tunnel leads
+only to you, so they may not reach the new host and drop out of the session. The same can happen to them when the
+host is lost.
 
 If the application of the host closes unexpectedly or its connection is lost, the participants wait for the host for
 40 seconds. Then the one who joined first among those who can lead becomes the host, and the others go over to them by

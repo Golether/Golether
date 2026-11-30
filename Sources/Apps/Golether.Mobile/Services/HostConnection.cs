@@ -3,6 +3,7 @@ using Golether.Client.Services;
 using Golether.Core.Data.Stores;
 using Golether.Core.Identity;
 using Golether.Core.Networking;
+using Golether.Core.Session;
 using Golether.Media.Conference;
 using Golether.Media.Streaming.Files;
 using Golether.Media.Streaming.Gallery;
@@ -151,18 +152,57 @@ public sealed class HostConnection : IHostConnection
         // Browsers join only through the server of the project: its page names the signalling.
         var signal = rendezvous is not null && _rendezvous is { } pages ? await pages.FindSignalAsync(cancellationToken) : null;
 
-        var hosting = Create(sessionName, displayName, rendezvous, signal);
-        hosting.Session.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
-        hosting.Session.AvatarReceived += (_, update) => AvatarReceived?.Invoke(this, update);
-        hosting.EventRaised += (_, e) => _logger.LogInformation("{Event}", e.Text);
-        _current.Attach(hosting.Session);
-        _hosting = hosting;
+        Open(sessionName, displayName, rendezvous, signal);
+        await LeadAsync();
+    }
 
+    /// <inheritdoc />
+    public Invite OpenForSuccession(string sessionName, string displayName, RendezvousPoint? rendezvous, Uri? signal, IReadOnlyList<ParticipantInfo> members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+
+        if (_hosting is not null)
+        {
+            throw new InvalidOperationException("The session has already started.");
+        }
+
+        // Browsers find a session only through its rendezvous room.
+        var hosting = Open(sessionName, displayName, rendezvous, rendezvous is null ? null : signal);
+        hosting.Session.Vouch(members);
+
+        return hosting.CreateInvite([], TimeSpan.FromHours(1));
+    }
+
+    /// <inheritdoc />
+    public async Task LeadAsync()
+    {
+        var hosting = _hosting ?? throw new InvalidOperationException("The session has not been opened.");
+
+        _current.Attach(hosting.Session);
         hosting.Start();
         if (_avatar is { Length: > 0 } avatar)
         {
             await hosting.Session.SetAvatarAsync(avatar);
         }
+    }
+
+    /// <summary>
+    /// Opens the session and makes it the one of this connection: it listens, but nobody is let in before it starts.
+    /// </summary>
+    /// <param name="sessionName">The name of the session.</param>
+    /// <param name="displayName">The name of the host.</param>
+    /// <param name="rendezvous">The rendezvous server and the room, or <see langword="null"/>.</param>
+    /// <param name="signal">The signalling that lets browsers join, or <see langword="null"/>.</param>
+    /// <returns>The session, not started yet.</returns>
+    private SessionHosting Open(string sessionName, string displayName, RendezvousPoint? rendezvous, Uri? signal)
+    {
+        var hosting = Create(sessionName, displayName, rendezvous, signal);
+        hosting.Session.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        hosting.Session.AvatarReceived += (_, update) => AvatarReceived?.Invoke(this, update);
+        hosting.EventRaised += (_, e) => _logger.LogInformation("{Event}", e.Text);
+        _hosting = hosting;
+
+        return hosting;
     }
 
     /// <inheritdoc />
@@ -185,8 +225,13 @@ public sealed class HostConnection : IHostConnection
     public Task RemoveParticipantAsync(PeerId peerId) => Session.RemoveParticipantAsync(peerId);
 
     /// <inheritdoc />
-    public Task HandOverAsync(PeerId successor, CancellationToken cancellationToken)
-        => Session.HandOverAsync(successor, hostStays: false, cancellationToken);
+    public async Task<Invite> HandOverAsync(PeerId successor, bool hostStays, CancellationToken cancellationToken)
+    {
+        var session = Session;
+        var target = await session.HandOverAsync(successor, hostStays, cancellationToken);
+
+        return SuccessionInvites.For(target, session.SessionName, session.Rendezvous, session.Signal, TimeProvider.System.GetUtcNow());
+    }
 
     /// <inheritdoc />
     public SessionSnapshot? GetSnapshot() => _hosting?.Session.GetSnapshot();

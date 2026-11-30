@@ -123,6 +123,28 @@ public sealed class SessionIntegrationTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// Before the host chose a film, a start or a move of the host or of a participant changes nothing: nobody is made
+    /// to wait for a film that is not there.
+    /// </summary>
+    /// <returns>A task that completes when the test ends.</returns>
+    [Fact]
+    public async Task Request_WithoutAFilm_ChangesNothing()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var guest = CreateGuest();
+        await guest.JoinAsync(_host.CreateInvite([new PeerEndpoint("127.0.0.1", _host.Port)]), token);
+        var before = _host.GetSnapshot().Playback;
+
+        await _host.RequestAsync(new PlaybackRequest(PlaybackRequestKind.Play, null), token);
+        await guest.RequestAsync(new PlaybackRequest(PlaybackRequestKind.Play, null), token);
+        await guest.RequestAsync(new PlaybackRequest(PlaybackRequestKind.Seek, TimeSpan.FromSeconds(5)), token);
+        await Task.Delay(500, token);
+
+        Assert.Equal(before, _host.GetSnapshot().Playback);
+        Assert.NotEqual(PlaybackCause.WaitingForParticipants, guest.GetSnapshot().Playback?.Cause);
+    }
+
+    /// <summary>
     /// Cameras: the host connects to the admitted participant and relays signaling in both directions with the
     /// authenticated source.
     /// </summary>
@@ -768,6 +790,7 @@ public sealed class SessionIntegrationTests : IAsyncLifetime
     public async Task PlaybackRequests_AreLimited()
     {
         var token = TestContext.Current.CancellationToken;
+        await _host.ShareMediaAsync(_mediaPath, token);
         await using var guest = CreateGuest();
         await guest.JoinAsync(_host.CreateInvite([new PeerEndpoint("127.0.0.1", _host.Port)]), token);
         var before = _host.GetSnapshot().Playback!.Version;
@@ -1786,6 +1809,7 @@ public sealed class SessionIntegrationTests : IAsyncLifetime
         await using var channel = new SessionMessageChannel(stream.Stream);
         await EnterByHandAsync(channel, invite.Token, token);
 
+        await _host.ShareMediaAsync(_mediaPath, token);
         await _host.RequestAsync(new PlaybackRequest(PlaybackRequestKind.PlayNow, null), token);
         await channel.SendAsync(
             new StatusReportMessage(new ParticipantStatus

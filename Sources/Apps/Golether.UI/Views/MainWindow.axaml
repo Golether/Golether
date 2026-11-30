@@ -49,6 +49,11 @@
     <StreamGeometry x:Key="IconSpeakerLoud">M0,0 H0.01 V0.01 Z M23.99,23.99 H24 V24 H23.99 Z M2,9 H6 L11,4 V20 L6,15 H2 Z M13.6,8.2 C15.9,9.6 15.9,14.4 13.6,15.8 L14.6,17.2 C18,15 18,9 14.6,6.8 Z M16.6,4.6 C21.1,7.3 21.1,16.7 16.6,19.4 L17.6,20.8 C23.1,17.5 23.1,6.5 17.6,3.2 Z</StreamGeometry>
     <StreamGeometry x:Key="IconMicrophone">M12,2 C10.3,2 9,3.3 9,5 V11 C9,12.7 10.3,14 12,14 C13.7,14 15,12.7 15,11 V5 C15,3.3 13.7,2 12,2 Z M5,11 H7 C7,13.8 9.2,16 12,16 C14.8,16 17,13.8 17,11 H19 C19,14.5 16.4,17.4 13,17.9 V21 H11 V17.9 C7.6,17.4 5,14.5 5,11 Z</StreamGeometry>
     <StreamGeometry x:Key="IconCamera">M2,6 H15 V18 H2 Z M16,10 L22,6.5 V17.5 L16,14 Z</StreamGeometry>
+    <!-- The signs of the menu of a participant tile, in the same 24x24 frame (corner dots): a window the picture leaves,
+         the crown of the host, a person taken away. -->
+    <StreamGeometry x:Key="IconPopOut">M0,0 H0.01 V0.01 Z M23.99,23.99 H24 V24 H23.99 Z M14,3 H21 V10 H19 V6.4 L11.7,13.7 L10.3,12.3 L17.6,5 H14 Z M3,5 H11 V7 H5 V19 H17 V13 H19 V21 H3 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconCrown">M0,0 H0.01 V0.01 Z M23.99,23.99 H24 V24 H23.99 Z M2.5,7 L8,11.5 L12,4 L16,11.5 L21.5,7 L19.5,17 H4.5 Z M4.5,18.5 H19.5 V21 H4.5 Z</StreamGeometry>
+    <StreamGeometry x:Key="IconRemovePerson">M0,0 H0.01 V0.01 Z M23.99,23.99 H24 V24 H23.99 Z M9,12 C11.21,12 13,10.21 13,8 C13,5.79 11.21,4 9,4 C6.79,4 5,5.79 5,8 C5,10.21 6.79,12 9,12 Z M9,14 C6.33,14 1,15.34 1,18 V20 H17 V18 C17,15.34 11.67,14 9,14 Z M16,9 H23 V11 H16 Z</StreamGeometry>
     <!-- "Settings" gear from Material Icons (Apache License 2.0). -->
     <StreamGeometry x:Key="IconSettings">M0,0 H0.01 V0.01 Z M23.99,23.99 H24 V24 H23.99 Z M19.14,12.94 c0.04,-0.3 0.06,-0.61 0.06,-0.94 c0,-0.32 -0.02,-0.64 -0.07,-0.94 l2.03,-1.58 c0.18,-0.14 0.23,-0.41 0.12,-0.61 l-1.92,-3.32 c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22 l-2.39,0.96 c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94 L14.4,2.81 c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41 h-3.84 c-0.24,0 -0.43,0.17 -0.47,0.41 L9.25,5.35 C8.66,5.59 8.12,5.92 7.63,6.29 L5.24,5.33 c-0.22,-0.08 -0.47,0 -0.59,0.22 L2.74,8.87 C2.62,9.08 2.66,9.34 2.86,9.48 l2.03,1.58 C4.84,11.36 4.8,11.69 4.8,12 c0,0.31 0.02,0.64 0.07,0.94 l-2.03,1.58 c-0.18,0.14 -0.23,0.41 -0.12,0.61 l1.92,3.32 c0.12,0.22 0.37,0.29 0.59,0.22 l2.39,-0.96 c0.5,0.38 1.03,0.7 1.62,0.94 l0.36,2.54 c0.05,0.24 0.24,0.41 0.48,0.41 h3.84 c0.24,0 0.44,-0.17 0.47,-0.41 l0.36,-2.54 c0.59,-0.24 1.13,-0.56 1.62,-0.94 l2.39,0.96 c0.22,0.08 0.47,0 0.59,-0.22 l1.92,-3.32 c0.12,-0.22 0.07,-0.47 -0.12,-0.61 Z M12,15.6 c-1.98,0 -3.6,-1.62 -3.6,-3.6 c0,-1.98 1.62,-3.6 3.6,-3.6 c1.98,0 3.6,1.62 3.6,3.6 c0,1.98 -1.62,3.6 -3.6,3.6 Z</StreamGeometry>
   </Window.Resources>
@@ -974,15 +979,30 @@
                                 </StackPanel>
                               </MenuItem.Header>
                             </MenuItem>
-                            <MenuItem Header="{loc:Loc Main.Voice.Reset}" Command="{Binding ResetVoiceVolumeCommand}" />
+                            <MenuItem Header="{loc:Loc Main.Voice.Reset}" Command="{Binding ResetVoiceVolumeCommand}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource IconSpeakerLoud}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
                             <Separator />
                             <!-- The picture of the participant in a window of its own, to look at it larger. -->
-                            <MenuItem Header="{loc:Loc Main.Participant.PopOut}" Click="OnPopOutParticipant" />
+                            <MenuItem Header="{loc:Loc Main.Participant.PopOut}" Click="OnPopOutParticipant">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource IconPopOut}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
                             <!--
-                              Only the host sees it, and only for a participant that can lead everybody: the host hands
-                              the session over and stays as a participant; the showing stops for everybody.
+                              Only the host sees it, in the teal of the project: the host hands the session over after
+                              a confirmation and stays as a participant; the showing stops for everybody. A participant
+                              that cannot lead everybody gets it dimmed, with why.
                             -->
-                            <MenuItem Header="{loc:Loc Main.Participant.MakeHost}" Command="{Binding MakeHostCommand}" IsVisible="{Binding CanBecomeHost}" />
+                            <MenuItem x:Name="MakeHostItem" Classes="makeHost" Header="{loc:Loc Main.Participant.MakeHost}" Command="{Binding MakeHostCommand}"
+                                      IsVisible="{Binding CanModerate}" IsEnabled="{Binding CanBecomeHost}" ToolTip.ShowOnDisabled="True"
+                                      ToolTip.Tip="{Binding HostRefusal}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource IconCrown}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
                             <Separator IsVisible="{Binding CanModerate}" />
                             <MenuItem Header="{loc:Loc Main.Moderation.Microphone}" Command="{Binding SwitchOffMicrophoneCommand}" IsVisible="{Binding CanModerate}">
                               <MenuItem.Icon>
@@ -997,7 +1017,11 @@
                             <!-- The last resort, apart from the rest: the host is asked before anybody is removed. -->
                             <Separator IsVisible="{Binding CanModerate}" />
                             <MenuItem Header="{loc:Loc Main.Moderation.Remove}" Command="{Binding RemoveCommand}" IsVisible="{Binding CanModerate}"
-                                      Foreground="{StaticResource GoletherBad}" />
+                                      Foreground="{StaticResource GoletherBad}">
+                              <MenuItem.Icon>
+                                <PathIcon Data="{StaticResource IconRemovePerson}" Width="14" Height="14" />
+                              </MenuItem.Icon>
+                            </MenuItem>
                           </ContextMenu>
                         </Border.ContextMenu>
                         <StackPanel>

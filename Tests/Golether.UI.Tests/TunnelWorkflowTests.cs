@@ -231,6 +231,30 @@ public sealed class TunnelWorkflowTests : IDisposable
     }
 
     /// <summary>
+    /// A participant that came to an address of the host tunnel came through it; one that came to another address of
+    /// the machine did not, and a mapped IPv4 address is the same address. The slow list of adapters is read once per
+    /// address.
+    /// </summary>
+    [Fact]
+    public void IsHostTunnelAddress_TellsTheTunnelByItsAdapter()
+    {
+        var tunnel = IPAddress.Parse("10.70.1.1");
+        var asked = new List<string>();
+        var host = CreateWorkflow("host", _hostIdentity, _hostController, addressesOf: name =>
+        {
+            asked.Add(name);
+            return [tunnel];
+        });
+
+        Assert.True(host.IsHostTunnelAddress(tunnel));
+        Assert.True(host.IsHostTunnelAddress(tunnel.MapToIPv6()));
+        Assert.False(host.IsHostTunnelAddress(IPAddress.Parse("192.168.1.10")));
+        Assert.False(host.IsHostTunnelAddress(IPAddress.Parse("192.168.1.10")));
+
+        Assert.Equal([TunnelWorkflow.HOST_INTERFACE_NAME, TunnelWorkflow.HOST_INTERFACE_NAME], asked);
+    }
+
+    /// <summary>
     /// Creates a workflow over its own migrated database.
     /// </summary>
     /// <param name="name">The database name.</param>
@@ -239,6 +263,7 @@ public sealed class TunnelWorkflowTests : IDisposable
     /// <param name="stunServers">The STUN servers; none by default, so the tests touch no outside server.</param>
     /// <param name="raisedStatePath">The file remembering raised tunnels, or null to keep them in memory.</param>
     /// <param name="isInterfaceUp">Tells whether a tunnel is still up; every tunnel is up by default.</param>
+    /// <param name="addressesOf">Lists the addresses of a tunnel; none by default.</param>
     /// <returns>The workflow.</returns>
     private TunnelWorkflow CreateWorkflow(
         string name,
@@ -246,7 +271,8 @@ public sealed class TunnelWorkflowTests : IDisposable
         ITunnelController controller,
         IReadOnlyList<string>? stunServers = null,
         string? raisedStatePath = null,
-        Func<string, bool>? isInterfaceUp = null)
+        Func<string, bool>? isInterfaceUp = null,
+        Func<string, IReadOnlyCollection<IPAddress>>? addressesOf = null)
     {
         var connection = $"Data Source={Path.Combine(_directory.FullName, name + ".db")};Pooling=False";
         SqliteDatabaseMigrator.MigrateUp(connection);
@@ -259,7 +285,8 @@ public sealed class TunnelWorkflowTests : IDisposable
             TimeProvider.System,
             stunServers ?? [],
             raisedStatePath,
-            isInterfaceUp ?? (_ => true));
+            isInterfaceUp ?? (_ => true),
+            addressesOf ?? (_ => []));
     }
 
     /// <summary>

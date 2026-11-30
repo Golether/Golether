@@ -63,6 +63,12 @@ public sealed partial class MainView : UserControl
     private const double PEOPLE_GAP = 8;
 
     /// <summary>
+    /// The room the film needs above the timeline for the choice of what to show with its heading; a lower film keeps only
+    /// the button.
+    /// </summary>
+    private const double CHOICE_WITH_HEADING = 110;
+
+    /// <summary>
     /// The smallest height of a person along the edge of the film.
     /// </summary>
     private const double MIN_PERSON_HEIGHT = 56;
@@ -179,6 +185,11 @@ public sealed partial class MainView : UserControl
     private bool _controlsShown = true;
 
     /// <summary>
+    /// The height of the timeline and the tools as last measured, kept while the controls are hidden.
+    /// </summary>
+    private double _transportHeight = TRANSPORT_ROOM;
+
+    /// <summary>
     /// Whether the chat is open beside the film when the screen lies on its side.
     /// </summary>
     private bool _chatOpen;
@@ -259,6 +270,7 @@ public sealed partial class MainView : UserControl
         // the bars too, and only the controls keep clear of a cut-out of the screen.
         TopLevel.SetAutoSafeAreaPadding(this, false);
         InviteInput.PastingFromClipboard += OnInvitePasting;
+        Transport.SizeChanged += OnTransportSizeChanged;
         Timeline.AddHandler(PointerPressedEvent, OnTimelinePressed, RoutingStrategies.Tunnel);
         Timeline.AddHandler(PointerReleasedEvent, OnTimelineReleased, RoutingStrategies.Tunnel);
         VideoArea.Tapped += OnVideoTapped;
@@ -271,7 +283,7 @@ public sealed partial class MainView : UserControl
         foreach (var sheet in new[]
         {
             TracksSheet, ReactionsSheet, PersonSheet, PictureSheet, AvatarSheet, LeaveSheet, LanguageSheet,
-            InviteSheet, AdmissionSheet, RemoveSheet, MediaSheet, HostChoiceSheet,
+            InviteSheet, AdmissionSheet, RemoveSheet, MakeHostSheet, LeadTakenSheet, MediaSheet, HostChoiceSheet,
         })
         {
             sheet.Closed += OnSheetClosed;
@@ -281,6 +293,8 @@ public sealed partial class MainView : UserControl
         InviteSheet.Closed += OnHostSheetClosed;
         AdmissionSheet.Closed += OnHostSheetClosed;
         RemoveSheet.Closed += OnHostSheetClosed;
+        MakeHostSheet.Closed += OnHostSheetClosed;
+        LeadTakenSheet.Closed += OnHostSheetClosed;
         MediaSheet.Closed += OnHostSheetClosed;
         HostChoiceSheet.Closed += OnHostSheetClosed;
         AvatarSheet.Closed += OnAvatarSheetClosed;
@@ -421,6 +435,7 @@ public sealed partial class MainView : UserControl
         }
 
         FitReactions(safe, _landscape ? Bounds.Height - _keyboardHeight : width * 9 / 16);
+        FitChoice(safe, _landscape ? Bounds.Height - _keyboardHeight : width * 9 / 16, !typing && !drawing);
 
         Grid.SetRow(Side, _landscape ? 0 : 2);
         Grid.SetRowSpan(Side, _landscape ? 3 : 1);
@@ -431,6 +446,41 @@ public sealed partial class MainView : UserControl
         if (!_landscape)
         {
             ClearBubbles();
+        }
+    }
+
+    /// <summary>
+    /// Places the choice of what to show in the film above the timeline and the tools, whether the controls are shown or
+    /// not, so it neither covers them nor jumps when a tap hides them. A low film, upright, keeps only the button.
+    /// </summary>
+    /// <param name="safe">The part of the screen the bars and the cut-outs take.</param>
+    /// <param name="filmHeight">The height of the film.</param>
+    /// <param name="shown">Whether nothing else takes the film: no typing and no pen.</param>
+    private void FitChoice(Thickness safe, double filmHeight, bool shown)
+    {
+        if (Transport.Bounds.Height > 0)
+        {
+            _transportHeight = Transport.Bounds.Height;
+        }
+
+        var top = _landscape ? safe.Top + FILM_TITLE_ROOM : PEOPLE_GAP;
+        var bottom = (_landscape ? safe.Bottom : 0) + _transportHeight + PEOPLE_GAP;
+
+        ChoiceLayer.Margin = _landscape ? new Thickness(safe.Left, top, safe.Right, bottom) : new Thickness(0, top, 0, bottom);
+        ChooseHeading.IsVisible = filmHeight - top - bottom >= CHOICE_WITH_HEADING;
+        ChoiceLayer.IsVisible = shown;
+    }
+
+    /// <summary>
+    /// Places the choice of what to show again once the timeline and the tools were measured or changed their height.
+    /// </summary>
+    /// <param name="sender">The timeline and the tools.</param>
+    /// <param name="e">The event.</param>
+    private void OnTransportSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height > 0 && Math.Abs(e.NewSize.Height - _transportHeight) > 0.5)
+        {
+            ApplyLayout(Bounds.Width);
         }
     }
 
@@ -737,6 +787,15 @@ public sealed partial class MainView : UserControl
         {
             model.RemovalAsked = null;
         }
+        else if (ReferenceEquals(sender, MakeHostSheet))
+        {
+            // Swept away: the host keeps the session.
+            model.MakeHostAsked = null;
+        }
+        else if (ReferenceEquals(sender, LeadTakenSheet))
+        {
+            model.IsLeadTaken = false;
+        }
         else if (ReferenceEquals(sender, MediaSheet))
         {
             model.IsMediaChangeOpen = false;
@@ -757,7 +816,8 @@ public sealed partial class MainView : UserControl
 
     /// <summary>
     /// Opens a panel while the model has something for it and closes it when that is gone; a panel already open stays,
-    /// with what it shows replaced.
+    /// with what it shows replaced. Off the screen a panel is not opened: it waits for the return of the application
+    /// (<see cref="FollowAll"/>), so it rises where it is seen, not while nothing is drawn.
     /// </summary>
     /// <param name="sheet">The panel.</param>
     /// <param name="wanted">Whether the model has something for it.</param>
@@ -765,6 +825,11 @@ public sealed partial class MainView : UserControl
     {
         if (wanted && !sheet.IsOpen)
         {
+            if (DataContext is MainViewModel { IsOnScreen: false })
+            {
+                return;
+            }
+
             Show(sheet);
         }
         else if (!wanted && sheet.IsOpen)
@@ -1074,7 +1139,7 @@ public sealed partial class MainView : UserControl
     /// <param name="e">The event.</param>
     private void OnFilmDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is not MainViewModel { IsWatch: true, Gallery.ShowsPicture: false, Drawing.IsPenActive: false } model || IsOnControl(e.Source))
+        if (DataContext is not MainViewModel { IsWatch: true, HasFilm: true, Gallery.ShowsPicture: false, Drawing.IsPenActive: false } model || IsOnControl(e.Source))
         {
             return;
         }
@@ -1270,6 +1335,9 @@ public sealed partial class MainView : UserControl
 
         switch (e.PropertyName)
         {
+            case nameof(MainViewModel.IsOnScreen) when host.IsOnScreen:
+                FollowAll(host);
+                break;
             case nameof(MainViewModel.Invitation):
                 Follow(InviteSheet, host.Invitation is not null);
                 break;
@@ -1279,6 +1347,12 @@ public sealed partial class MainView : UserControl
             case nameof(MainViewModel.RemovalAsked):
                 Follow(RemoveSheet, host.RemovalAsked is not null);
                 break;
+            case nameof(MainViewModel.MakeHostAsked):
+                Follow(MakeHostSheet, host.MakeHostAsked is not null);
+                break;
+            case nameof(MainViewModel.IsLeadTaken):
+                Follow(LeadTakenSheet, host.IsLeadTaken);
+                break;
             case nameof(MainViewModel.IsMediaChangeOpen):
                 Follow(MediaSheet, host.IsMediaChangeOpen);
                 break;
@@ -1286,6 +1360,23 @@ public sealed partial class MainView : UserControl
                 Follow(HostChoiceSheet, host.HostChoice is not null);
                 break;
         }
+    }
+
+    /// <summary>
+    /// Brings every panel of the host in line with the model: the application came back to the screen, and what was
+    /// asked for while it was away (a participant who knocks) is opened now. One panel is open at a time, and the
+    /// participant who knocks comes last: their panel is not swept away by another, which would turn them away.
+    /// </summary>
+    /// <param name="host">The model.</param>
+    private void FollowAll(MainViewModel host)
+    {
+        Follow(InviteSheet, host.Invitation is not null);
+        Follow(LeadTakenSheet, host.IsLeadTaken);
+        Follow(RemoveSheet, host.RemovalAsked is not null);
+        Follow(MakeHostSheet, host.MakeHostAsked is not null);
+        Follow(MediaSheet, host.IsMediaChangeOpen);
+        Follow(HostChoiceSheet, host.HostChoice is not null);
+        Follow(AdmissionSheet, host.Admission is not null);
     }
 
     /// <summary>

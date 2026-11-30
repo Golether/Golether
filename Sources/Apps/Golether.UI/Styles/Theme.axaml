@@ -95,6 +95,10 @@
   <Style Selector="Border.dialogFooter">
     <Setter Property="Padding" Value="22,4,22,18" />
   </Style>
+  <!-- Right under the heading, with no text between: as much room above the answers as below them. -->
+  <Style Selector="Border.dialogFooter.alone">
+    <Setter Property="Padding" Value="22,18" />
+  </Style>
   <Style Selector="Border.card">
     <Setter Property="Background" Value="{StaticResource GoletherPanel}" />
     <Setter Property="BorderBrush" Value="{StaticResource GoletherLine}" />
@@ -470,6 +474,22 @@
   </Style>
   <Style Selector="MenuItem.danger:selected /template/ Border#PART_LayoutRoot">
     <Setter Property="Background" Value="#40E0685A" />
+  </Style>
+  <!--
+    Handing the session to a participant, in the menu of their tile: in the teal of the project, with a teal tint under
+    the pointer. Dimmed, it says why the participant cannot lead.
+  -->
+  <Style Selector="MenuItem.makeHost">
+    <Setter Property="Foreground" Value="{StaticResource GoletherSecure}" />
+  </Style>
+  <Style Selector="MenuItem.makeHost:pointerover /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="#304FB3A5" />
+  </Style>
+  <Style Selector="MenuItem.makeHost:selected /template/ Border#PART_LayoutRoot">
+    <Setter Property="Background" Value="#304FB3A5" />
+  </Style>
+  <Style Selector="MenuItem.makeHost:disabled PathIcon">
+    <Setter Property="Opacity" Value="0.45" />
   </Style>
   <Style Selector="Button.mute">
     <Setter Property="CornerRadius" Value="6" />

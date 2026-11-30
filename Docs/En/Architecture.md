@@ -210,14 +210,25 @@ rendezvous room and the port on the router. So a new host does not take over rig
   with `HostSession.Vouch` and answers. The others get `move`, and `ParticipantReconnector.FollowAsync` brings them
   there. The host leaves ("End" or closing the window) or comes to the new host as a participant (the menu of a tile).
   The showing stops for everybody: the file was on the earlier host.
+- The new host answers and then waits until the earlier host closes the connection
+  (`ParticipantSession.WaitForReleaseAsync`, at most `SessionOptions.ReleaseTimeout`): a side that closes first while
+  the other still sends resets the connection, and the answer could be lost. A host that keeps the connection did not
+  take the answer: the participant closes the session it opened and stays.
 - **Lost host**: `ParticipantReconnector.RunAsync` tries the host for 40 seconds, then goes through the plan: the
   participant next in line takes the session over (`IReconnectionClient.TakeOverAsync`), the others join it, and a
   successor that does not answer three times is passed over. A host that comes back after that finds its session
   empty.
 - Nobody compares a code again: the new host lets in the members whose keys the earlier host named over the protected
   channel, and the participants pin the key of the new host the earlier host named.
-- Phones follow the session and hand their own over, but do not offer to lead. Browsers neither offer nor follow
-  (they have no reconnection): at a hand-over they are told that the session ended.
+- **Tunnels**: an AmneziaWG tunnel leads from a participant to the host only, so a participant who came through it
+  may not reach the new host. The host knows the address each participant came to (`ParticipantView.ReachedAt`); the
+  desktop finds the address of `golether0` among them (`TunnelWorkflow.IsHostTunnelAddress`) and names those
+  participants before a hand-over (`HandOverWarning`). The hand-over itself is not refused.
+- Phones follow the session, hand their own over and offer to lead one of up to 3 people (a room on the rendezvous
+  server of the session, since a phone seldom has an open port). A phone that takes the session over
+  (`ParticipantConnection`) opens it with `IHostConnection.OpenForSuccession` and the screen goes over to the hosted
+  session. Browsers neither offer nor follow (they have no reconnection): at a hand-over they are told that the
+  session ended.
 
 ## Showing a folder
 

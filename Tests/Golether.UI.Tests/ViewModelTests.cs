@@ -1,3 +1,4 @@
+using System.Net;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Golether.Client.Enums;
@@ -218,7 +219,7 @@ public sealed class ViewModelTests
             Golether.Localization.Texts.Get("Main.Leave.Confirm.Title"),
             Golether.Localization.Texts.Get("Main.Leave.Confirm.HostText"),
             Golether.Localization.Texts.Get("Main.Leave.Confirm.Accept"));
-        await _dialogs.DidNotReceiveWithAnyArgs().AskLeaveAsHostAsync(default);
+        await _dialogs.DidNotReceiveWithAnyArgs().AskLeaveAsHostAsync();
         await _session.DidNotReceive().LeaveAsync();
 
         _session.GetSnapshot().Returns(Snapshot(PlayState.Paused, TimeSpan.Zero) with { IsHost = false });
@@ -231,8 +232,8 @@ public sealed class ViewModelTests
     }
 
     /// <summary>
-    /// A host leaving a session others are in chooses: stay, end it for everybody, or hand it to a participant that
-    /// can lead the others; the hand-over is offered only when somebody can lead.
+    /// A host leaving a session others are in chooses: stay, end it for everybody, or hand it to a participant; the
+    /// hand-over is always offered, and a participant that cannot lead is shown in the choice, but cannot be chosen.
     /// </summary>
     /// <returns>A task that completes when the test is done.</returns>
     [Fact]
@@ -242,12 +243,20 @@ public sealed class ViewModelTests
         var viewModel = CreateViewModel();
         viewModel.Refresh();
 
-        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.Stay);
+        _dialogs.AskLeaveAsHostAsync().ReturnsForAnyArgs(LeaveChoice.Stay);
         await viewModel.EndSessionCommand.ExecuteAsync(null);
-        await _dialogs.Received(1).AskLeaveAsHostAsync(false);
+        await _dialogs.Received(1).AskLeaveAsHostAsync();
         await _session.DidNotReceive().LeaveAsync();
 
-        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.EndForAll);
+        _dialogs.AskLeaveAsHostAsync().ReturnsForAnyArgs(LeaveChoice.HandOver);
+        _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs((PeerId?)null);
+        await viewModel.EndSessionCommand.ExecuteAsync(null);
+        await _dialogs.Received(1).ChooseHostAsync(Arg.Is<ChooseHostViewModel>(c => c.Candidates.Single().Participant.PeerId == _guest &&
+            !c.Candidates.Single().CanLead &&
+            !c.HasCandidates));
+        await _session.DidNotReceive().LeaveAsync();
+
+        _dialogs.AskLeaveAsHostAsync().ReturnsForAnyArgs(LeaveChoice.EndForAll);
         await viewModel.EndSessionCommand.ExecuteAsync(null);
         await _session.Received(1).LeaveAsync();
         await _session.DidNotReceiveWithAnyArgs().HandOverAsync(default, default, TestContext.Current.CancellationToken);
@@ -265,17 +274,17 @@ public sealed class ViewModelTests
         var viewModel = CreateViewModel();
         viewModel.Refresh();
         Assert.True(viewModel.Participants.Single(p => p.PeerId == _guest).CanBecomeHost);
-        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.HandOver);
+        _dialogs.AskLeaveAsHostAsync().ReturnsForAnyArgs(LeaveChoice.HandOver);
 
         _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs((PeerId?)null);
         await viewModel.EndSessionCommand.ExecuteAsync(null);
-        await _dialogs.Received(1).AskLeaveAsHostAsync(true);
+        await _dialogs.Received(1).AskLeaveAsHostAsync();
         await _session.DidNotReceiveWithAnyArgs().HandOverAsync(default, default, TestContext.Current.CancellationToken);
         await _session.DidNotReceive().LeaveAsync();
 
         _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs(_guest);
         await viewModel.EndSessionCommand.ExecuteAsync(null);
-        await _dialogs.Received().ChooseHostAsync(Arg.Is<ChooseHostViewModel>(c => c.Candidates.Single().PeerId == _guest && !c.CanChoose));
+        await _dialogs.Received().ChooseHostAsync(Arg.Is<ChooseHostViewModel>(c => c.Candidates.Single().Participant.PeerId == _guest && c.Candidates.Single().CanLead && !c.CanChoose));
         await _session.Received(1).HandOverAsync(_guest, false, Arg.Any<CancellationToken>());
         await _session.Received(1).LeaveAsync();
     }
@@ -292,13 +301,57 @@ public sealed class ViewModelTests
         _session.HandOverAsync(default, default, TestContext.Current.CancellationToken).ReturnsForAnyArgs(Task.FromException(new InvalidOperationException("нет ответа")));
         var viewModel = CreateViewModel();
         viewModel.Refresh();
-        _dialogs.AskLeaveAsHostAsync(default).ReturnsForAnyArgs(LeaveChoice.HandOver);
+        _dialogs.AskLeaveAsHostAsync().ReturnsForAnyArgs(LeaveChoice.HandOver);
         _dialogs.ChooseHostAsync(default!).ReturnsForAnyArgs(_guest);
 
         await viewModel.EndSessionCommand.ExecuteAsync(null);
 
         await _dialogs.Received(1).ShowErrorAsync(Golether.Localization.Texts.Get("Main.Error.HandOverFailed"), "нет ответа");
         await _session.DidNotReceive().LeaveAsync();
+    }
+
+    /// <summary>
+    /// A participant who came through the tunnel of the host may drop out when the session goes to another host: the
+    /// host is warned before handing it over, about everybody but the new host, who moves nowhere.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task MakeHost_WarnsAboutParticipantsThatCameThroughTheTunnel()
+    {
+        var tunnel = IPAddress.Parse("10.70.1.1");
+        var irina = PeerId.Parse(new string('d', 64));
+        var snapshot = Snapshot(PlayState.Paused, TimeSpan.Zero);
+        _session.GetSnapshot().Returns(snapshot with
+        {
+            Participants =
+            [
+                snapshot.Participants[0],
+                snapshot.Participants[1] with { HostLimit = 5, ReachedAt = IPAddress.Parse("192.168.1.10") },
+                new ParticipantView(new ParticipantInfo(irina, "Ира", false), null, false) { HostLimit = 5, ReachedAt = tunnel },
+            ],
+        });
+        var viewModel = new MainWindowViewModel(_session, _dialogs, _settings, new InlineDispatcher(), _ => throw new NotSupportedException(), "A249-B9CC-3AAB-52AC",
+            new UnavailableConferenceMedia("нет"),
+            _components,
+            isTunnelAddress: address => address.Equals(tunnel));
+        viewModel.Refresh();
+
+        var marina = viewModel.Participants.Single(p => p.PeerId == _guest);
+        Assert.False(marina.IsTunnelled);
+        Assert.True(viewModel.Participants.Single(p => p.PeerId == irina).IsTunnelled);
+
+        _dialogs.ConfirmAsync(default!, default!, default!).ReturnsForAnyArgs(false);
+        await marina.MakeHostCommand.ExecuteAsync(null);
+
+        var warning = Golether.Localization.Texts.Format("HandOver.TunnelWarning", "Ира");
+        var text = Golether.Localization.Texts.Format("Main.MakeHost.Confirm.Text", "Марина") + Environment.NewLine + Environment.NewLine + warning;
+        await _dialogs.Received(1).ConfirmAsync(Golether.Localization.Texts.Get("Main.MakeHost.Confirm.Title"), text, Golether.Localization.Texts.Get("Main.MakeHost.Confirm.Accept"));
+        await _session.DidNotReceiveWithAnyArgs().HandOverAsync(default, default, TestContext.Current.CancellationToken);
+
+        var choice = new ChooseHostViewModel(viewModel.Participants.Where(p => !p.IsLocal).ToArray(), 3);
+        Assert.Equal(warning, choice.TunnelWarning);
+        choice.Selected = choice.Candidates.Single(c => c.Participant.PeerId == irina);
+        Assert.Null(choice.TunnelWarning);
     }
 
     /// <summary>

@@ -217,6 +217,10 @@ muda a él.
   `HostSession.Vouch` y responde. Los demás reciben `move`, y `ParticipantReconnector.FollowAsync` los lleva allí. El
   anfitrión se va («Terminar» o cerrar la ventana) o llega al nuevo anfitrión como participante (el menú de un
   recuadro). Lo que se muestra se detiene para todos: el archivo estaba en el anfitrión anterior.
+- El nuevo anfitrión responde y espera a que el anterior cierre la conexión (`ParticipantSession.WaitForReleaseAsync`,
+  como mucho `SessionOptions.ReleaseTimeout`): quien cierra primero mientras el otro lado aún envía restablece la
+  conexión, y la respuesta podría perderse. Un anfitrión que mantiene la conexión no aceptó la respuesta: el
+  participante cierra la sesión que abrió y se queda.
 - **Anfitrión perdido**: `ParticipantReconnector.RunAsync` intenta volver con el anfitrión durante 40 segundos y luego
   sigue el plan: el siguiente participante se hace cargo de la sesión (`IReconnectionClient.TakeOverAsync`), los demás
   se unen a él y se salta al sucesor que no responde tres veces. Un anfitrión que vuelve después encuentra su sesión
@@ -224,8 +228,15 @@ muda a él.
 - Nadie vuelve a comparar un código: el nuevo anfitrión deja entrar a los participantes cuyas claves nombró el
   anfitrión anterior por el canal protegido, y los participantes fijan la clave del nuevo anfitrión que nombró el
   anterior.
-- Los teléfonos siguen la sesión y ceden la suya, pero no se ofrecen para llevar una. Los navegadores ni se ofrecen ni
-  siguen (no se reconectan): en una cesión se les dice que la sesión terminó.
+- **Túneles**: un túnel AmneziaWG lleva de un participante solo al anfitrión, así que un participante que llegó por
+  él puede no alcanzar al nuevo anfitrión. El anfitrión conoce la dirección a la que llegó cada participante
+  (`ParticipantView.ReachedAt`); la aplicación de escritorio reconoce entre ellas la de `golether0`
+  (`TunnelWorkflow.IsHostTunnelAddress`) y nombra a esos participantes antes de una cesión (`HandOverWarning`). La
+  cesión en sí no se rechaza.
+- Los teléfonos siguen la sesión, ceden la suya y se ofrecen para llevar una de hasta 3 personas (con una sala en el
+  servidor de encuentro de la sesión, porque un teléfono rara vez tiene un puerto abierto). Un teléfono que toma la
+  sesión (`ParticipantConnection`) la abre con `IHostConnection.OpenForSuccession`, y la pantalla pasa a la sesión que
+  lleva. Los navegadores ni se ofrecen ni siguen (no se reconectan): en una cesión se les dice que la sesión terminó.
 
 ## Mostrar una carpeta
 

@@ -1,5 +1,6 @@
 using Golether.Core.Identity;
 using Golether.Core.Networking;
+using Golether.Core.Session;
 using Golether.Media.Streaming.Gallery;
 using Golether.Mobile.Services;
 using Golether.Security.Invites;
@@ -69,6 +70,24 @@ internal sealed class StubHostConnection : IHostConnection
     public List<PeerId> HandedTo { get; } = [];
 
     /// <summary>
+    /// Gets whether the phone was to stay in the session it handed over, for every hand-over.
+    /// </summary>
+    public List<bool> Stayed { get; } = [];
+
+    /// <summary>
+    /// Gets the invitation a hand-over gives, to the session of the new host.
+    /// </summary>
+    public Invite Successor { get; } = new()
+    {
+        HostPeerId = PeerId.Parse(new string('d', 64)),
+        HostName = "Олег",
+        SessionName = "Киновечер",
+        Endpoints = [PeerEndpoint.Parse("192.168.1.11:47800")],
+        Token = Invite.CreateToken(),
+        ExpiresAt = DateTimeOffset.FromUnixTimeSeconds(2_000_000_000),
+    };
+
+    /// <summary>
     /// Gets a value indicating whether the session was ended.
     /// </summary>
     public bool IsDisposed { get; private set; }
@@ -82,6 +101,31 @@ internal sealed class StubHostConnection : IHostConnection
         }
 
         StartedAs = sessionName;
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Gets the members the session taken over vouches for, or <see langword="null"/> when none was opened.
+    /// </summary>
+    public IReadOnlyList<ParticipantInfo>? Vouched { get; private set; }
+
+    /// <summary>
+    /// Gets a value indicating whether the session taken over was started.
+    /// </summary>
+    public bool IsLeading { get; private set; }
+
+    /// <inheritdoc />
+    public Invite OpenForSuccession(string sessionName, string displayName, RendezvousPoint? rendezvous, Uri? signal, IReadOnlyList<ParticipantInfo> members)
+    {
+        StartedAs = sessionName;
+        Vouched = members;
+        return CreateInvite(TimeSpan.FromHours(1));
+    }
+
+    /// <inheritdoc />
+    public Task LeadAsync()
+    {
+        IsLeading = true;
         return Task.CompletedTask;
     }
 
@@ -125,10 +169,11 @@ internal sealed class StubHostConnection : IHostConnection
     }
 
     /// <inheritdoc />
-    public Task HandOverAsync(PeerId successor, CancellationToken cancellationToken)
+    public Task<Invite> HandOverAsync(PeerId successor, bool hostStays, CancellationToken cancellationToken)
     {
         HandedTo.Add(successor);
-        return Task.CompletedTask;
+        Stayed.Add(hostStays);
+        return Task.FromResult(Successor);
     }
 
     /// <inheritdoc />

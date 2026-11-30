@@ -82,7 +82,8 @@ internal sealed class StubServices : IMobileServices, IDisposable
     public StubHostConnection Host { get; } = new();
 
     /// <summary>
-    /// Gets what asked the user whether a participant may come in, once a session was hosted.
+    /// Gets what asks the user whether a participant may come in, once a session was hosted or joined (a participant
+    /// may come to lead it).
     /// </summary>
     public IAdmissionPrompt? Prompt { get; private set; }
 
@@ -123,7 +124,11 @@ internal sealed class StubServices : IMobileServices, IDisposable
     public IDataLinkFactory? DataLinks => null;
 
     /// <inheritdoc />
-    public IParticipantConnection CreateConnection(IConferenceMedia conference, CurrentSession current, string displayName) => Connection;
+    public IParticipantConnection CreateConnection(IConferenceMedia conference, CurrentSession current, string displayName, IAdmissionPrompt prompt)
+    {
+        Prompt = prompt;
+        return Connection;
+    }
 
     /// <inheritdoc />
     public IHostConnection CreateHost(IConferenceMedia conference, CurrentSession current, IAdmissionPrompt prompt)

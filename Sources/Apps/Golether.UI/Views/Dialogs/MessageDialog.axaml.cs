@@ -28,8 +28,10 @@ public sealed partial class MessageDialog : Window
         Header.Title = title;
         MessageText.Text = message;
 
-        // A message that is said in full by its heading has nothing underneath.
+        // A message that is said in full by its heading has nothing underneath: its answers keep as much room above
+        // them as below instead of pressing against the line of the heading.
         MessageText.IsVisible = message.Length > 0;
+        Footer.Classes.Set("alone", !MessageText.IsVisible);
     }
 
     /// <summary>

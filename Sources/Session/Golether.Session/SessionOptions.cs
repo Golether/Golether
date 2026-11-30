@@ -59,6 +59,12 @@ public sealed record SessionOptions
     public TimeSpan SilenceTimeout { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Gets how long a participant that answered that it leads the session waits for the host to let it go (default
+    /// 15 s). The host closes the connection once it sent the others on; one that keeps it did not take the answer.
+    /// </summary>
+    public TimeSpan ReleaseTimeout { get; init; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
     /// Gets the drift correction settings.
     /// </summary>
     public DriftCorrectionOptions DriftCorrection { get; init; } = new();
@@ -91,6 +97,7 @@ public sealed record SessionOptions
         ArgumentOutOfRangeException.ThrowIfGreaterThan(MediaDataStreams, 16);
         ArgumentOutOfRangeException.ThrowIfLessThan(MediaCacheCapacity, 1);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(SilenceTimeout, StatusInterval);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(ReleaseTimeout, TimeSpan.Zero);
         DriftCorrection.Validate();
     }
 }

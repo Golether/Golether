@@ -73,6 +73,9 @@ internal sealed class AndroidPlatform(Context context) : IMobilePlatform
     public event EventHandler? Returned;
 
     /// <inheritdoc />
+    public event EventHandler? IsOnScreenChanged;
+
+    /// <inheritdoc />
     public event EventHandler<bool>? AudioInterrupted;
 
     /// <inheritdoc />
@@ -119,7 +122,16 @@ internal sealed class AndroidPlatform(Context context) : IMobilePlatform
     /// Notes whether the application is on the screen.
     /// </summary>
     /// <param name="onScreen">Whether it is.</param>
-    public void SetOnScreen(bool onScreen) => IsOnScreen = onScreen;
+    public void SetOnScreen(bool onScreen)
+    {
+        if (IsOnScreen == onScreen)
+        {
+            return;
+        }
+
+        IsOnScreen = onScreen;
+        IsOnScreenChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     /// <summary>
     /// Takes the answer of the user to the request on the screen.

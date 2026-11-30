@@ -1,3 +1,4 @@
+using System.Net;
 using Golether.Core.Session;
 
 namespace Golether.Session;
@@ -15,4 +16,10 @@ public sealed record ParticipantView(ParticipantInfo Info, ParticipantStatus? St
     /// the host. Known only on the host.
     /// </summary>
     public int HostLimit { get; init; }
+
+    /// <summary>
+    /// Gets the address of this host the participant came to, which tells the way it came (a tunnel of the host has an
+    /// address of its own), or <see langword="null"/> when the transport does not know it. Known only on the host.
+    /// </summary>
+    public IPAddress? ReachedAt { get; init; }
 }

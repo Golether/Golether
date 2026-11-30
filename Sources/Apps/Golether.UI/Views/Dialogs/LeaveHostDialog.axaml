@@ -16,10 +16,8 @@
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <Button x:Name="CancelButton" Classes="ghost" Content="{loc:Loc Common.Cancel}" Click="OnCancel" IsCancel="True" />
         <Button x:Name="EndButton" Classes="danger" Content="{loc:Loc Main.Leave.EndForAll}" Click="OnEnd" />
-        <!-- A disabled button shows no tip, so the reason sits on a panel around it. -->
-        <Panel x:Name="HandOverHolder" Background="Transparent">
-          <Button x:Name="HandOverButton" Classes="accent" Content="{loc:Loc Main.Leave.HandOver}" Click="OnHandOver" IsDefault="True" />
-        </Panel>
+        <!-- Always on: the choice shows every participant, and why one that cannot lead is not offered. -->
+        <Button x:Name="HandOverButton" Classes="accent" Content="{loc:Loc Main.Leave.HandOver}" Click="OnHandOver" IsDefault="True" />
       </StackPanel>
     </Border>
     <TextBlock x:Name="MessageText" Margin="22,18,22,18" TextWrapping="Wrap" Classes="muted" Text="{loc:Loc Main.Leave.HostHandOverText}" />

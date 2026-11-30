@@ -34,7 +34,7 @@ los campos van en camelCase. A es el anfitrión, P un participante.
 | `rejected` | A → P | `reason`, `message` | rechazo, la conexión se cierra |
 | `ping` | P → A | `clientSendTime` | una sonda de reloj (t0, µs) |
 | `pong` | A → P | `clientSendTime`, `hostReceiveTime`, `hostSendTime` | t0, t1, t2 |
-| `request` | P → A | `request: {kind, position}` | una intención: `0` reproducir, `1` pausar, `2` saltar, `3` reproducir sin esperar a los que no están listos |
+| `request` | P → A | `request: {kind, position}` | una intención: `0` reproducir, `1` pausar, `2` saltar, `3` reproducir sin esperar a los que no están listos; se descarta mientras no hay película abierta |
 | `state` | A → todos | `state: PlaybackState` | el estado con autoridad |
 | `status` | P → A | `status: ParticipantStatus` | una vez por segundo; el anfitrión sustituye `peerId` por el verificado |
 | `participants` | A → todos | `participants[]`, `statuses[]` | una vez por segundo y en los cambios |
@@ -155,6 +155,9 @@ sigue la sesión.
 - **Cesión.** El anfitrión envía `promote` al participante elegido y espera `promoted` hasta 20 s. Con `accepted`
   envía `move` a todos los demás que siguen y cierra su sesión; los que no siguen reciben `bye`. Un anfitrión que se
   queda llega al nuevo como los demás.
+  El participante que respondió se va solo cuando el anfitrión ha cerrado la conexión (hasta 15 s): si cerrara primero,
+  la conexión podría restablecerse junto con `promoted`. Un anfitrión que mantiene la conexión no aceptó la respuesta,
+  y el participante se queda.
 - **Entrada.** El nuevo anfitrión deja entrar por sus claves a los participantes nombrados en `promote` (en una toma
   del relevo, en el plan), sin invitación y sin preguntar a su usuario; `hello` y los números del código se
   intercambian como siempre, el token no se comprueba. El camino al nuevo anfitrión es una invitación hecha con `move`:

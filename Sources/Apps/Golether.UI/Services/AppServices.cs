@@ -247,7 +247,8 @@ public sealed class AppServices : IAsyncDisposable
             new LanguageViewModel(Language, code => FlagImages.Load("Golether", code), dialogs),
             new AvatarStore(Paths.AvatarsDirectory),
             TimeProvider.System,
-            ChatSound);
+            ChatSound,
+            isTunnelAddress: Tunnels.IsHostTunnelAddress);
     }
 
     /// <summary>

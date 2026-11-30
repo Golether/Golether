@@ -85,6 +85,19 @@ public sealed partial class ParticipantItemViewModel : ObservableObject
     public partial bool CanBecomeHost { get; set; }
 
     /// <summary>
+    /// Gets or sets why the participant cannot lead the session, or <see langword="null"/> when it can; told to the host
+    /// who wants to hand the session over.
+    /// </summary>
+    [ObservableProperty]
+    public partial string? HostRefusal { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether the participant came to this host through its AmneziaWG tunnel: the
+    /// tunnel leads to this device only, so the participant may not follow the session to another host.
+    /// </summary>
+    public bool IsTunnelled { get; set; }
+
+    /// <summary>
     /// Gets how many people (itself included) the participant can lead as the host, or 0 when it cannot become the
     /// host. Known only on the host.
     /// </summary>

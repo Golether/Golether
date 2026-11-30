@@ -126,6 +126,7 @@ public sealed class MainWindowTests
         await fixture.Settle();
         var entry = tile.ContextMenu!.Items.OfType<MenuItem>().Single(i => i.Header as string == "Назначить ведущим");
         Assert.True(entry.IsVisible);
+        Assert.True(entry.IsEffectivelyEnabled);
         entry.Command!.Execute(null);
         await fixture.Settle();
 
@@ -135,30 +136,49 @@ public sealed class MainWindowTests
     });
 
     /// <summary>
-    /// The choice of the new host: nothing can be chosen until a participant is picked, and the one picked is lit in
-    /// the teal of the project.
+    /// The choice of the new host: every other participant is listed, one that cannot lead cannot be picked, nothing
+    /// can be chosen until a participant is picked, and the one picked is lit in the teal of the project; whoever came
+    /// through the tunnel of this host and may drop out is named, unless they are the one picked.
     /// </summary>
     /// <returns>A task that completes when the test ends.</returns>
     [Fact]
     public Task ChooseHostDialog_ChoosesOnlyAPickedParticipant() => _session.Value.Dispatch(
         () =>
         {
+            var olegId = PeerId.Parse(new string('c', 64));
             var marina = new ParticipantItemViewModel(_guest) { Name = "Марина" };
-            var oleg = new ParticipantItemViewModel(PeerId.Parse(new string('c', 64))) { Name = "Олег" };
-            var choice = new ChooseHostViewModel([marina, oleg]);
+            var oleg = new ParticipantItemViewModel(olegId);
+            oleg.Update(new ParticipantView(new ParticipantInfo(olegId, "Олег", false), new ParticipantStatus { PeerId = olegId }, false) { HostLimit = 5 }, null);
+            oleg.IsTunnelled = true;
+            var choice = new ChooseHostViewModel([marina, oleg], 2);
             var dialog = new Golether.UI.Views.Dialogs.ChooseHostDialog(choice);
             dialog.Show();
             Dispatcher.UIThread.RunJobs();
             var choose = dialog.FindControl<Button>("ChooseButton")!;
             Assert.False(choose.IsEnabled);
+            Assert.False(dialog.FindControl<TextBlock>("NoSuccessorText")!.IsVisible);
 
+            // Олег came through the tunnel of this host: this participant may drop out, unless they become the host.
+            var tunnelWarning = dialog.FindControl<TextBlock>("TunnelWarningText")!;
+            Assert.True(tunnelWarning.IsVisible);
+            Assert.Equal(Golether.Localization.Texts.Format("HandOver.TunnelWarning", "Олег"), tunnelWarning.Text);
+
+            // Марина cannot lead (an earlier version, a browser): she is listed with why, but cannot be picked.
             var list = dialog.FindControl<ListBox>("CandidateList")!;
+            var unable = list.ContainerFromIndex(0)!;
+            Assert.False(unable.IsEnabled);
+            Assert.Contains(unable.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible && t.Text == Golether.Localization.Texts.Get("ChooseHost.UnsupportedVersion"));
+            choice.Selected = choice.Candidates[0];
+            Assert.False(choice.CanChoose);
+            Assert.Null(choice.Chosen);
+
             list.SelectedIndex = 1;
             Dispatcher.UIThread.RunJobs();
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
 
             Assert.True(choose.IsEnabled);
             Assert.Equal(oleg.PeerId, choice.Chosen);
+            Assert.False(tunnelWarning.IsVisible);
             var item = list.ContainerFromIndex(1)!;
             var frame = item.GetVisualDescendants().OfType<ContentPresenter>().First(p => p.Name == "PART_ContentPresenter");
             Assert.Equal(((ISolidColorBrush)dialog.FindResource("GoletherSecure")!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(frame.BorderBrush).Color);
@@ -208,13 +228,19 @@ public sealed class MainWindowTests
         var menu = guestTile.ContextMenu!;
         Assert.True(menu.IsOpen);
         await fixture.Settle();
-        // A participant that cannot lead (an earlier version, a browser) is not offered the role of the host.
+        // A participant that cannot lead (an earlier version, a browser) is still shown the role of the host, dimmed and
+        // in the teal of the project, with why; every command has its sign.
         var items = menu.Items.OfType<MenuItem>().Where(i => i.IsVisible).ToArray();
         var texts = items.Select(i => i.Header as string).ToArray();
-        Assert.Equal([null, "Обычная громкость (100 %)", "Вывести в отдельное окно", "Выключить микрофон", "Выключить камеру", "Исключить из сеанса"], texts);
+        Assert.Equal([null, "Обычная громкость (100 %)", "Вывести в отдельное окно", "Назначить ведущим", "Выключить микрофон", "Выключить камеру", "Исключить из сеанса"], texts);
+        Assert.All(items.Skip(1), i => Assert.IsType<PathIcon>(i.Icon));
+        var makeHost = items[3];
+        Assert.False(makeHost.IsEffectivelyEnabled);
+        Assert.Equal(Golether.Localization.Texts.Get("ChooseHost.UnsupportedVersion"), ToolTip.GetTip(makeHost));
+        Assert.Equal(((ISolidColorBrush)makeHost.FindResource("GoletherSecure")!).Color, Assert.IsAssignableFrom<ISolidColorBrush>(makeHost.Foreground).Color);
         Assert.DoesNotContain(texts, t => t?.Contains("Включить", StringComparison.Ordinal) == true);
 
-        items[3].Command!.Execute(null);
+        items[4].Command!.Execute(null);
         await fixture.Settle();
         await fixture.Sessions.Received(1).SwitchOffParticipantDevicesAsync(_guest, true, false);
 
@@ -249,17 +275,17 @@ public sealed class MainWindowTests
         fixture.GuestMicrophoneOff = true;
         fixture.ViewModel.Refresh();
         await fixture.Settle();
-        Assert.False(items[3].Command!.CanExecute(null));
+        Assert.False(items[4].Command!.CanExecute(null));
 
-        // A participant (not the host) gets the volume and the separate window, but neither the switch-off commands
-        // nor the removal.
+        // A participant (not the host) gets the volume and the separate window, but neither the role of the host, the
+        // switch-off commands nor the removal.
         fixture.IsHost = false;
         fixture.ViewModel.Refresh();
         await fixture.Settle();
         fixture.Click(guestTile, MouseButton.Right);
         await fixture.Settle();
         Assert.True(menu.IsOpen);
-        Assert.Equal([true, true, true, false, false, false], items.Select(i => i.IsVisible));
+        Assert.Equal([true, true, true, false, false, false, false], items.Select(i => i.IsVisible));
         menu.Close();
     });
 
@@ -1970,6 +1996,35 @@ public sealed class MainWindowTests
 
         static Button ReportButton(Window window)
             => window.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ReportButton");
+    });
+
+    /// <summary>
+    /// A message said in full by its heading ("The host ended the session") keeps its answer clear of the line of the
+    /// heading: as much room above it as below. The answer stays on the right, as in every other window.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public Task MessageDialog_WithoutText_CentresItsAnswerVertically() => RunAsync(async fixture =>
+    {
+        var dialog = new Golether.UI.Views.Dialogs.MessageDialog(Golether.Localization.Texts.Get("Session.Error.HostEnded").TrimEnd('.'), string.Empty);
+        dialog.Show();
+        try
+        {
+            await fixture.Settle();
+
+            var header = dialog.GetVisualDescendants().OfType<DialogHeader>().Single();
+            var ok = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "OkButton");
+            var top = ok.TranslatePoint(default, dialog)!.Value.Y - header.Bounds.Bottom;
+            var bottom = dialog.ClientSize.Height - ok.TranslatePoint(new Point(0, ok.Bounds.Height), dialog)!.Value.Y;
+            Assert.InRange(Math.Abs(top - bottom), 0, 1);
+            var right = dialog.ClientSize.Width - ok.TranslatePoint(new Point(ok.Bounds.Width, 0), dialog)!.Value.X;
+            Assert.InRange(right, 21, 23);
+            SaveFrame(dialog, "message-dialog-heading-only");
+        }
+        finally
+        {
+            dialog.Close();
+        }
     });
 
     /// <summary>

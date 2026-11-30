@@ -37,6 +37,12 @@ public interface ISessionService : ISessionMessages, IGallerySession
     event EventHandler<string>? ClosedByHost;
 
     /// <summary>
+    /// Raised once this device became the host of the session it was in: the host handed it over, or this device
+    /// took over a session whose host was lost. Nothing else on the screen says so. Raised on a background thread.
+    /// </summary>
+    event EventHandler? LeadTaken;
+
+    /// <summary>
     /// Gets the state of an automatic reconnection, or an empty string while the connection is fine.
     /// </summary>
     string ReconnectMessage { get; }

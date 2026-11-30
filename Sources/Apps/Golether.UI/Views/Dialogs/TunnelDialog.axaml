@@ -43,7 +43,8 @@
 
     <StackPanel DockPanel.Dock="Bottom" Spacing="8" Margin="0,12,0,0">
       <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsBusy}" />
-      <TextBlock TextWrapping="Wrap" Foreground="{StaticResource GoletherSecure}" Text="{Binding Message}" />
+      <TextBlock TextWrapping="Wrap" Foreground="{StaticResource GoletherSecure}" Text="{Binding Message}"
+                 IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
         <!-- The tunnel comes down anyway when Golether exits; the button is there so that nobody has to wait for it. -->
         <Button Classes="ghost" Content="{loc:Loc TunnelDialog.Drop}" Command="{Binding DropCommand}" IsVisible="{Binding HasRaisedTunnels}"
