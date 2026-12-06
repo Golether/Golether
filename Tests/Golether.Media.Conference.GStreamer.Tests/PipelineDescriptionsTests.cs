@@ -160,7 +160,7 @@ public sealed class PipelineDescriptionsTests
             "split. ! queue leaky=downstream max-size-buffers=5 ! videoconvert ! video/x-raw,format=I420 ! " +
             "vp8enc deadline=1 cpu-used=8 target-bitrate=600000 keyframe-max-dist=30 lag-in-frames=0 " +
             "error-resilient=partitions threads=2 ! appsink name=venc emit-signals=true sync=false max-buffers=10 drop=true " +
-            "split. ! queue leaky=downstream max-size-buffers=5 ! valve name=lowgate drop=true drop-mode=forward-sticky-events ! videoscale ! videorate ! " +
+            "split. ! queue leaky=downstream max-size-buffers=5 ! valve name=lowgate drop=true drop-mode=forward-sticky-events ! videoscale ! videorate drop-only=true ! " +
             "video/x-raw,width=320,height=180,framerate=10/1,pixel-aspect-ratio=1/1 ! videoconvert ! video/x-raw,format=I420 ! " +
             "vp8enc deadline=1 cpu-used=16 target-bitrate=150000 keyframe-max-dist=10 lag-in-frames=0 " +
             "error-resilient=partitions threads=1 ! appsink name=venclow emit-signals=true sync=false async=false max-buffers=10 drop=true",

@@ -187,6 +187,75 @@ public sealed class ConferenceTests
     }
 
     /// <summary>
+    /// Both sides offer to send lost packets again, and a participant whose picture lost a packet asks for a key frame,
+    /// as its depayloader does: the request goes over RTCP to the sender, out of its connection to the camera pipeline,
+    /// and the encoder there is asked for a key frame.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public async Task LostPicture_AsksTheSenderForAKeyFrame()
+    {
+        var (a, b, skip) = _pair.Value;
+        Assert.SkipWhen(skip is not null, skip ?? string.Empty);
+        var token = TestContext.Current.CancellationToken;
+        var ivan = PeerId.Parse(string.Concat(Enumerable.Repeat("5a", 32)));
+        var judy = PeerId.Parse(string.Concat(Enumerable.Repeat("4b", 32)));
+        var received = 0;
+        var descriptions = new ConcurrentDictionary<string, string>();
+        b!.VideoFrameReceived += (_, f) =>
+        {
+            if (f.PeerId == ivan)
+            {
+                Interlocked.Increment(ref received);
+            }
+        };
+        a!.SignalReady += (_, s) =>
+        {
+            if (s.PeerId == judy)
+            {
+                descriptions.TryAdd(s.Kind, s.Payload);
+                _ = b.HandleSignalAsync(s with { PeerId = ivan }, token);
+            }
+        };
+        b.SignalReady += (_, s) =>
+        {
+            if (s.PeerId == ivan)
+            {
+                descriptions.TryAdd(s.Kind, s.Payload);
+                _ = a.HandleSignalAsync(s with { PeerId = judy }, token);
+            }
+        };
+        await a.StartCaptureAsync(null, null, token);
+        await b.StartCaptureAsync(null, null, token);
+        await a.ConnectAsync(judy, isOfferer: true, token);
+
+        for (var i = 0; i < 150 && Volatile.Read(ref received) == 0; i++)
+        {
+            await Task.Delay(100, token);
+        }
+
+        Assert.True(Volatile.Read(ref received) > 0, "Judy receives Ivan's camera.");
+        foreach (var kind in new[] { "offer", "answer" })
+        {
+            Assert.True(descriptions.TryGetValue(kind, out var sdp), $"The {kind} was sent.");
+            Assert.Contains("a=rtcp-fb:96 nack\r\n", sdp, StringComparison.Ordinal);
+            Assert.Contains(" rtx/90000", sdp, StringComparison.Ordinal);
+        }
+
+        var forced = a.KeyFramesForced;
+        Assert.True(b.AskForKeyFrame(ivan), "The request leaves the receiving chain.");
+        for (var i = 0; i < 50 && !(a.KeyFramesRequestedBy(judy) > 0 && a.KeyFramesForced > forced); i++)
+        {
+            await Task.Delay(100, token);
+        }
+
+        Assert.True(a.KeyFramesRequestedBy(judy) > 0, "Ivan's connection hears Judy's request.");
+        Assert.True(a.KeyFramesForced > forced, "Ivan's encoder is asked for a key frame.");
+        await a.DisconnectAsync(judy);
+        await b.DisconnectAsync(ivan);
+    }
+
+    /// <summary>
     /// A DTLS certificate that does not match the fingerprint in the signaled SDP (a man in the middle on the media
     /// path) gets no media.
     /// </summary>

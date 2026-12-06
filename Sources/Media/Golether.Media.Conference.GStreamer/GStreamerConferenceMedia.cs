@@ -249,6 +249,24 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
     private int _qualityBusy;
 
     /// <summary>
+    /// The shortest time between two key frames made on request in one camera stream. A key frame is several times
+    /// larger than the others: on a weak connection the requests of every participant at every loss would fill it
+    /// with key frames and lose more.
+    /// </summary>
+    private static readonly TimeSpan _keyFrameInterval = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// When a key frame was last requested from the encoder of each camera stream, by <see cref="VideoQuality"/>
+    /// (a timestamp of <see cref="TimeProvider.System"/>, zero before the first one).
+    /// </summary>
+    private readonly long[] _keyFrameRequested = new long[2];
+
+    /// <summary>
+    /// Key frames the encoders were asked for on request of the participants.
+    /// </summary>
+    private long _keyFramesForced;
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="GStreamerConferenceMedia"/> class.
     /// </summary>
     /// <param name="options">The options.</param>
@@ -1017,6 +1035,67 @@ public sealed class GStreamerConferenceMedia : IConferenceMedia, IPeerHost
     /// <inheritdoc />
     void IPeerHost.DeliverVideo(PeerId peer, int width, int height, ReadOnlySpan<byte> pixels)
         => RaiseFrame(peer, width, height, pixels);
+
+    /// <inheritdoc />
+    void IPeerHost.RequestKeyFrame(VideoQuality quality)
+    {
+        var index = (int)quality;
+        if ((uint)index >= (uint)_keyFrameRequested.Length)
+        {
+            return;
+        }
+
+        var now = TimeProvider.System.GetTimestamp();
+        var last = Interlocked.Read(ref _keyFrameRequested[index]);
+        if (last != 0 && TimeProvider.System.GetElapsedTime(last, now) < _keyFrameInterval)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _keyFrameRequested[index], now, last) != last)
+        {
+            // Another participant asked at the same moment; one key frame serves both.
+            return;
+        }
+
+        // The request comes on a thread of the connection, and the camera pipeline is taken under the gate, which
+        // may wait for the connections to close.
+        _ = Task.Run(() => ForceKeyFrame(quality));
+    }
+
+    /// <summary>
+    /// Gets the number of key frames the encoders were asked for on request of the participants (tests).
+    /// </summary>
+    internal long KeyFramesForced => Interlocked.Read(ref _keyFramesForced);
+
+    /// <summary>
+    /// Asks a participant for a key frame as if a packet of its camera were lost (tests).
+    /// </summary>
+    /// <param name="peer">The participant.</param>
+    /// <returns><see langword="true"/> when the request went on its way.</returns>
+    internal bool AskForKeyFrame(PeerId peer) => _peers.TryGetValue(peer, out var connection) && connection.AskForKeyFrame();
+
+    /// <summary>
+    /// Gets the number of requests of a key frame that came from a participant (tests).
+    /// </summary>
+    /// <param name="peer">The participant.</param>
+    /// <returns>The number of requests.</returns>
+    internal long KeyFramesRequestedBy(PeerId peer) => _peers.TryGetValue(peer, out var connection) ? connection.KeyFramesRequested : 0;
+
+    /// <summary>
+    /// Makes the next frame of a camera stream a key frame.
+    /// </summary>
+    /// <param name="quality">The stream.</param>
+    private void ForceKeyFrame(VideoQuality quality)
+    {
+        lock (_gate)
+        {
+            if (_videoCapture is { } capture && KeyFrames.Request(capture.Element(quality == VideoQuality.Low ? "venclow" : "venc")))
+            {
+                Interlocked.Increment(ref _keyFramesForced);
+            }
+        }
+    }
 
     /// <inheritdoc />
     void IPeerHost.DeliverAudio(WebRtcPeer peer, ReadOnlySpan<byte> pcm)

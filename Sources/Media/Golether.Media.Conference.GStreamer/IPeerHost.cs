@@ -1,3 +1,4 @@
+using Golether.Core.Data.Enums;
 using Golether.Core.Identity;
 
 namespace Golether.Media.Conference.GStreamer;
@@ -23,6 +24,13 @@ internal interface IPeerHost
     /// <param name="height">The height.</param>
     /// <param name="pixels">The pixels, valid only during the call.</param>
     void DeliverVideo(PeerId peer, int width, int height, ReadOnlySpan<byte> pixels);
+
+    /// <summary>
+    /// Learns that a peer lost a piece of the picture and asks for a key frame of the camera stream it gets. Called on
+    /// a GStreamer thread: must not block.
+    /// </summary>
+    /// <param name="quality">The stream the peer gets.</param>
+    void RequestKeyFrame(VideoQuality quality);
 
     /// <summary>
     /// Delivers decoded PCM (S16LE, 48 kHz, mono).

@@ -670,6 +670,12 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   sondas seguidas, estadísticas de `webrtcbin`) un participante recibe un flujo económico de 320×180 a 10 fotogramas/s,
   y tras cinco sondas buenas vuelve el habitual de 640×360. El codificador económico solo trabaja mientras alguien lo
   necesita; el cambio ocurre en un fotograma clave.
+- Un paquete perdido de una cámara se vuelve a pedir (NACK) y se vuelve a enviar (RTX) dentro de los 300 ms del búfer
+  de fluctuación. Si no llega a tiempo, el desempaquetador no pasa nada hasta un fotograma clave y pide uno al emisor
+  (RTCP PLI); la petición sube hasta el `appsrc` de la conexión, y `WebRtcPeer` la entrega al codificador del flujo
+  que recibe ese participante, como mucho una vez cada 0,5 s por flujo. El mosaico conserva un momento la última
+  imagen entera en lugar de dibujar fotogramas nuevos sobre la perdida. La frecuencia del flujo económico solo descarta
+  fotogramas: no rellena los minutos que su válvula estuvo cerrada con copias de la última imagen de antes.
 - En macOS libmpv abre una ventana propia (sin incrustación sin la API de renderizado).
 - Los elementos de Avalonia no se pueden dibujar sobre la zona del vídeo (airspace), así que las indicaciones se
   muestran en lugar del vídeo, y las reacciones y los trazos del lápiz en una ventana transparente aparte que también

@@ -680,6 +680,13 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   hintereinander, Statistik von `webrtcbin`) bekommt ein Teilnehmer einen Sparstrom mit 320×180 bei 10 Bildern/s, und
   nach fünf guten Proben kehren die üblichen 640×360 zurück. Der Spar-Encoder arbeitet nur, solange ihn jemand braucht;
   der Wechsel geschieht auf einem Schlüsselbild.
+- Ein verlorenes Paket einer Kamera wird erneut angefordert (NACK) und erneut gesendet (RTX), innerhalb der 300 ms des
+  Jitter-Puffers. Kommt es nicht rechtzeitig, gibt der Depayloader bis zu einem Schlüsselbild nichts weiter und bittet
+  den Sender um eines (RTCP PLI); die Bitte kommt stromaufwärts am `appsrc` der Verbindung an, und `WebRtcPeer`
+  reicht sie an den Encoder des Stroms weiter, den dieser Teilnehmer bekommt, höchstens einmal alle 0,5 s je Strom. Die
+  Kachel behält einen Moment lang das letzte ganze Bild, statt neue Bilder über das verlorene zu zeichnen. Die
+  Bildrate des Sparstroms verwirft nur Bilder: Sie füllt die Minuten, in denen sein Ventil zu war, nicht mit Kopien
+  des letzten Bildes von davor auf.
 - Unter macOS öffnet libmpv ein eigenes Fenster (keine Einbettung ohne die Render-API).
 - Avalonia-Elemente lassen sich nicht über die Videofläche zeichnen (Airspace), daher werden Hinweise statt des Videos
   gezeigt, und Reaktionen und Stiftstriche in einem eigenen transparenten Fenster, das auch Klicks durchlässt (außer

@@ -40,6 +40,11 @@ internal sealed partial class WebRtcPeer : IDisposable
     private const int ICE_FAILED = 4;
 
     /// <summary>
+    /// The transceivers <see cref="DESCRIPTION"/> makes: the camera and the voice.
+    /// </summary>
+    private const int MEDIA_LINES = 2;
+
+    /// <summary>
     /// The result of a promise that webrtcbin answered.
     /// </summary>
     private const int PROMISE_REPLIED = 2;
@@ -133,8 +138,14 @@ internal sealed partial class WebRtcPeer : IDisposable
     /// <summary>
     /// The receiving chain of video: frames keep their size (640×360 or the economy 320×180), larger ones are scaled down.
     /// </summary>
+    /// <remarks>
+    /// A frame of VP8 is drawn over the frames before it. After a lost packet that the retransmission did not bring in
+    /// time, the depayloader passes nothing until a key frame and asks the sender for one: the decoder used to go on
+    /// drawing over a picture it never got, and the tile filled with blocks of other frames and noise until the next
+    /// key frame of the sender, seconds later, and longer when that one lost a packet too.
+    /// </remarks>
     private const string VIDEO_RECEIVER =
-        "queue ! rtpvp8depay ! vp8dec ! videoconvert ! videoscale ! " +
+        "queue ! rtpvp8depay wait-for-keyframe=true request-keyframe=true ! vp8dec ! videoconvert ! videoscale ! " +
         "video/x-raw,format=BGRA,width=[16,1280],height=[16,720],pixel-aspect-ratio=1/1 ! " +
         "appsink name=rvideo emit-signals=true max-buffers=1 drop=true sync=false";
 
@@ -225,6 +236,20 @@ internal sealed partial class WebRtcPeer : IDisposable
         }
 
         var data = GCHandle.ToIntPtr(_self);
+        EnableRetransmission(webrtc);
+        var videoSource = Gst.ElementGetStaticPad(_pipeline.Element("vsrc"), "src");
+        try
+        {
+            // A request of a key frame of the other side comes upstream to the appsrc and would end there: the encoder
+            // is in the camera pipeline.
+            Gst.PadAddProbe(videoSource, Gst.PAD_PROBE_TYPE_EVENT_UPSTREAM,
+                (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, int>)&OnVideoUpstreamEvent, data, 0);
+        }
+        finally
+        {
+            Gst.GstObjectUnref(videoSource);
+        }
+
         Gst.SignalConnectData(webrtc, "on-negotiation-needed", (nint)(delegate* unmanaged[Cdecl]<nint, nint, void>)&OnNegotiationNeeded, data, 0, 0);
         Gst.SignalConnectData(webrtc, "on-ice-candidate", (nint)(delegate* unmanaged[Cdecl]<nint, uint, nint, nint, void>)&OnIceCandidate, data, 0, 0);
         Gst.SignalConnectData(webrtc, "notify::ice-connection-state", (nint)(delegate* unmanaged[Cdecl]<nint, nint, nint, void>)&OnIceConnectionState, data, 0, 0);
@@ -261,6 +286,34 @@ internal sealed partial class WebRtcPeer : IDisposable
     /// Voice frames that arrived from the participant.
     /// </summary>
     private long _audioReceived;
+
+    /// <summary>
+    /// Requests of a key frame that came from the participant.
+    /// </summary>
+    private long _keyFramesRequested;
+
+    /// <summary>
+    /// The appsink of the received camera (a reference held in <see cref="_receivers"/>), or zero before it arrives.
+    /// </summary>
+    private nint _videoReceiver;
+
+    /// <summary>
+    /// Gets the number of requests of a key frame that came from the participant (tests).
+    /// </summary>
+    internal long KeyFramesRequested => Interlocked.Read(ref _keyFramesRequested);
+
+    /// <summary>
+    /// Asks the participant for a key frame from the end of the receiving chain, as the depayloader does after a lost
+    /// packet (tests).
+    /// </summary>
+    /// <returns><see langword="true"/> when the request went on its way.</returns>
+    internal bool AskForKeyFrame()
+    {
+        lock (_nativeGate)
+        {
+            return !_disposed && _videoReceiver != 0 && KeyFrames.Request(_videoReceiver);
+        }
+    }
 
     /// <summary>
     /// Returns what this connection has really carried, for the diagnostic report.
@@ -496,6 +549,7 @@ internal sealed partial class WebRtcPeer : IDisposable
         {
             _disposed = true;
             _verified = false;
+            _videoReceiver = 0;
             _pipeline.Dispose();
             _channelOpen = false;
             if (_channel != 0)
@@ -668,6 +722,36 @@ internal sealed partial class WebRtcPeer : IDisposable
     }
 
     /// <summary>
+    /// Watches the events that come upstream to the camera input of the connection: a request of a key frame (the
+    /// other side lost a piece of the picture) goes on to the encoder of the stream the peer gets.
+    /// </summary>
+    /// <param name="pad">The source pad of the appsrc.</param>
+    /// <param name="info">The probe information.</param>
+    /// <param name="data">The peer handle.</param>
+    /// <returns><see cref="Gst.PAD_PROBE_OK"/>: the event goes on as usual.</returns>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int OnVideoUpstreamEvent(nint pad, nint info, nint data)
+    {
+        if (From(data) is not { _disposed: false } peer || !KeyFrames.IsRequest(Gst.PadProbeInfoGetEvent(info)))
+        {
+            return Gst.PAD_PROBE_OK;
+        }
+
+        Interlocked.Increment(ref peer._keyFramesRequested);
+        try
+        {
+            peer._host.RequestKeyFrame(peer.VideoQuality);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // An exception must not leave a native callback: it would end the process.
+            peer._logger.LogWarning(ex, "The key frame {Peer} asked for was not requested", peer.Peer.ToShortString());
+        }
+
+        return Gst.PAD_PROBE_OK;
+    }
+
+    /// <summary>
     /// Handles <c>new-sample</c> of the audio receiver.
     /// </summary>
     /// <param name="sink">The appsink.</param>
@@ -790,6 +874,35 @@ internal sealed partial class WebRtcPeer : IDisposable
             _awaitingKeyFrame = true;
             Gst.UtilSetObjectArg(_pipeline.Element("vgate"), "drop", "false");
             Gst.UtilSetObjectArg(_pipeline.Element("agate"), "drop", "false");
+        }
+    }
+
+    /// <summary>
+    /// Lets lost packets be asked for again (NACK) and sent again (RTX) on the camera and the voice. A lost packet
+    /// asked for in time arrives within the latency of the jitter buffer, and the picture goes on without waiting
+    /// for a key frame. Set before the first offer or answer, which tell the other side about it; a side that does not
+    /// offer it is simply not asked.
+    /// </summary>
+    /// <param name="webrtc">The webrtcbin, whose transceivers the description has already made.</param>
+    private void EnableRetransmission(nint webrtc)
+    {
+        for (var index = 0; index < MEDIA_LINES; index++)
+        {
+            var transceiver = Signals.EmitForObject(webrtc, "get-transceiver", SignalArg.Int(index));
+            if (transceiver == 0)
+            {
+                _logger.LogWarning("No transceiver {Index} for {Peer}: lost packets are not sent again", index, Peer.ToShortString());
+                continue;
+            }
+
+            try
+            {
+                Gst.UtilSetObjectArg(transceiver, "do-nack", "true");
+            }
+            finally
+            {
+                Gst.GstObjectUnref(transceiver);
+            }
         }
     }
 
@@ -1151,6 +1264,11 @@ internal sealed partial class WebRtcPeer : IDisposable
         lock (_receivers)
         {
             _receivers.Add(sink);
+        }
+
+        if (media == "video")
+        {
+            _videoReceiver = sink;
         }
 
         Gst.ElementSyncStateWithParent(bin);

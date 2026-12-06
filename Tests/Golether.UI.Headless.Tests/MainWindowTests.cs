@@ -1066,6 +1066,39 @@ public sealed class MainWindowTests
     });
 
     /// <summary>
+    /// A tile without the green frame of speech keeps the rounded line of its outline at the corners: the picture,
+    /// square at its corners, is drawn under the line, not over it.
+    /// </summary>
+    /// <returns>A task that completes when the test is done.</returns>
+    [Fact]
+    public Task SilentTile_KeepsItsRoundedCorners() => RunAsync(async fixture =>
+    {
+        await fixture.Settle();
+        fixture.Shot("silent-tile");
+        var tile = fixture.Tile("Марина");
+        var origin = tile.TranslatePoint(default, fixture.Window)!.Value;
+        var line = Color.Parse("#223036");
+        var picture = Color.Parse("#0E1518");
+        using var frame = fixture.Window.CaptureRenderedFrame()!;
+        using var pixels = frame.Lock();
+
+        // The point of the line halfway along the top left arc of radius 10, and the same point of the straight left side.
+        var corner = PixelAt(pixels, (int)origin.X + 3, (int)origin.Y + 3);
+        var side = PixelAt(pixels, (int)origin.X, (int)(origin.Y + (tile.Bounds.Height / 2)));
+        Assert.True(Distance(side, line) < Distance(side, picture), $"The side of the tile is drawn with the line ({side}).");
+        Assert.True(Distance(corner, line) < Distance(corner, picture), $"The corner of the tile is drawn with the line, not covered by the picture ({corner}).");
+
+        static Color PixelAt(ILockedFramebuffer buffer, int x, int y)
+        {
+            var value = Marshal.ReadInt32(buffer.Address, (y * buffer.RowBytes) + (x * 4));
+            var (first, second, third) = ((byte)value, (byte)(value >> 8), (byte)(value >> 16));
+            return buffer.Format == PixelFormat.Rgba8888 ? Color.FromRgb(first, second, third) : Color.FromRgb(third, second, first);
+        }
+
+        static int Distance(Color a, Color b) => Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
+    });
+
+    /// <summary>
     /// The play triangle is drawn around the centre of its icon frame like the pause bars.
     /// </summary>
     /// <returns>A task that completes when the test is done.</returns>

@@ -641,6 +641,12 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   `webrtcbin` statistics) a participant gets an economy stream of 320×180 at 10 frames/s, and after five good probes
   the usual 640×360 returns. The economy encoder works only while somebody needs it; the switch happens on a key
   frame.
+- A lost packet of a camera is asked for again (NACK) and sent again (RTX) within the 300 ms of the jitter buffer.
+  When it does not come in time, the depayloader passes nothing until a key frame and asks the sender for one
+  (RTCP PLI); the request comes upstream to the `appsrc` of the connection, and `WebRtcPeer` hands it to the encoder
+  of the stream that participant gets, at most once every 0.5 s per stream. The tile keeps the last whole picture for
+  a moment instead of drawing new frames over the lost one. The frame rate of the economy stream only drops frames: it
+  does not make up the minutes its valve was shut with copies of the last picture from before them.
 - On macOS libmpv opens a window of its own (no embedding without the render API).
 - Avalonia elements cannot be drawn over the video area (airspace), so hints are shown instead of the video, and
   reactions and pen strokes in a separate transparent window that also lets clicks through (except while the pen is

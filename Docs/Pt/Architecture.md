@@ -649,6 +649,12 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   seguidas, estatísticas do `webrtcbin`) um participante recebe um fluxo económico de 320×180 a 10 imagens/s, e depois
   de cinco sondas boas volta o habitual de 640×360. O codificador económico só trabalha enquanto alguém precisar dele; a
   mudança acontece numa imagem-chave.
+- Um pacote perdido de uma câmara é pedido de novo (NACK) e enviado de novo (RTX) dentro dos 300 ms do buffer de
+  jitter. Se não chegar a tempo, o desempacotador não passa nada até uma imagem-chave e pede uma ao emissor
+  (RTCP PLI); o pedido sobe até ao `appsrc` da ligação, e o `WebRtcPeer` entrega-o ao codificador do fluxo que esse
+  participante recebe, no máximo uma vez a cada 0,5 s por fluxo. O mosaico mantém por um momento a última imagem
+  inteira em vez de desenhar imagens novas por cima da perdida. A cadência do fluxo económico só descarta imagens: não
+  preenche os minutos em que a sua válvula esteve fechada com cópias da última imagem de antes.
 - No macOS, a libmpv abre uma janela própria (sem incorporação sem a API de renderização).
 - Os elementos do Avalonia não podem ser desenhados por cima da área do vídeo (airspace), por isso as dicas aparecem em
   vez do vídeo, e as reações e os traços da caneta numa janela transparente separada que também deixa passar os cliques

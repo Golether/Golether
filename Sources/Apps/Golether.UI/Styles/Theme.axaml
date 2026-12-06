@@ -113,12 +113,22 @@
   <Style Selector="GridSplitter.layout:pointerover">
     <Setter Property="Background" Value="{StaticResource GoletherAccent}" />
   </Style>
+  <!-- The room of the outline stays inside the tile; the line itself is drawn by Border.tileFrame. -->
   <Style Selector="Border.tile">
     <Setter Property="Background" Value="{StaticResource GoletherPanel2}" />
-    <Setter Property="BorderBrush" Value="{StaticResource GoletherLine}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="10" />
     <Setter Property="ClipToBounds" Value="True" />
+  </Style>
+  <!--
+    The outline of a tile lies over it: the tile clips its content at its outer edge, and the square corners of the
+    picture and of the figures under it covered the round corners of a line of the tile itself, so a tile without the
+    green frame of speech looked cut at the corners.
+  -->
+  <Style Selector="Border.tileFrame">
+    <Setter Property="BorderBrush" Value="{StaticResource GoletherLine}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
   </Style>
   <!-- A tile being dragged to another place, and the tile it would swap with. -->
   <!--

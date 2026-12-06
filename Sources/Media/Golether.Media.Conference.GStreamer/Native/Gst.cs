@@ -71,6 +71,21 @@ internal static unsafe partial class Gst
     public const int BUFFER_PTS_OFFSET = 72;
 
     /// <summary>
+    /// <c>GST_PAD_PROBE_TYPE_EVENT_UPSTREAM</c>.
+    /// </summary>
+    public const int PAD_PROBE_TYPE_EVENT_UPSTREAM = 1 << 7;
+
+    /// <summary>
+    /// <c>GST_PAD_PROBE_OK</c>: the data passes on as usual.
+    /// </summary>
+    public const int PAD_PROBE_OK = 1;
+
+    /// <summary>
+    /// <c>GST_EVENT_CUSTOM_UPSTREAM</c>: number 270 with the upstream flag (0x10E01).
+    /// </summary>
+    public const int EVENT_CUSTOM_UPSTREAM = (270 << 8) | 1;
+
+    /// <summary>
     /// <c>G_TYPE_UINT</c>.
     /// </summary>
     public const nuint TYPE_U_INT = 7 << 2;
@@ -371,6 +386,48 @@ internal static unsafe partial class Gst
     /// <returns>0 on success.</returns>
     [LibraryImport(CORE, EntryPoint = "gst_pad_link")]
     public static partial int PadLink(nint source, nint sink);
+
+    /// <summary><c>gst_pad_add_probe</c>.</summary>
+    /// <param name="pad">The pad.</param>
+    /// <param name="mask">The kinds of data to watch (<c>GstPadProbeType</c>).</param>
+    /// <param name="callback">The callback (<c>GstPadProbeCallback</c>).</param>
+    /// <param name="data">The data passed to the callback.</param>
+    /// <param name="destroy">Releases the data, or zero.</param>
+    /// <returns>The probe identifier, zero on failure.</returns>
+    [LibraryImport(CORE, EntryPoint = "gst_pad_add_probe")]
+    public static partial nuint PadAddProbe(nint pad, int mask, nint callback, nint data, nint destroy);
+
+    /// <summary><c>gst_pad_probe_info_get_event</c>.</summary>
+    /// <param name="info">The probe information.</param>
+    /// <returns>The event (not owned), or zero.</returns>
+    [LibraryImport(CORE, EntryPoint = "gst_pad_probe_info_get_event")]
+    public static partial nint PadProbeInfoGetEvent(nint info);
+
+    /// <summary><c>gst_event_get_structure</c>.</summary>
+    /// <param name="instance">The event.</param>
+    /// <returns>The structure (not owned), or zero.</returns>
+    [LibraryImport(CORE, EntryPoint = "gst_event_get_structure")]
+    public static partial nint EventGetStructure(nint instance);
+
+    /// <summary><c>gst_event_new_custom</c>.</summary>
+    /// <param name="type">The event type.</param>
+    /// <param name="structure">The structure; the event takes it over.</param>
+    /// <returns>The event.</returns>
+    [LibraryImport(CORE, EntryPoint = "gst_event_new_custom")]
+    public static partial nint EventNewCustom(int type, nint structure);
+
+    /// <summary><c>gst_structure_new_from_string</c>.</summary>
+    /// <param name="text">The structure as text.</param>
+    /// <returns>The structure, or zero when the text is not one.</returns>
+    [LibraryImport(CORE, EntryPoint = "gst_structure_new_from_string", StringMarshalling = StringMarshalling.Utf8)]
+    public static partial nint StructureNewFromString(string text);
+
+    /// <summary><c>gst_element_send_event</c>.</summary>
+    /// <param name="element">The element.</param>
+    /// <param name="instance">The event; the element takes it over.</param>
+    /// <returns>Non-zero when the event was handled.</returns>
+    [LibraryImport(CORE, EntryPoint = "gst_element_send_event")]
+    public static partial int ElementSendEvent(nint element, nint instance);
 
     /// <summary><c>gst_pad_query_caps</c>.</summary>
     /// <param name="pad">The pad.</param>

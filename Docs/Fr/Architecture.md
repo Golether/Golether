@@ -677,6 +677,13 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   de suite, statistiques de `webrtcbin`), un participant reçoit un flux économique de 320×180 à 10 images/s, et après
   cinq bonnes sondes le 640×360 habituel revient. L'encodeur économique ne travaille que tant que quelqu'un en a besoin ;
   le basculement se fait sur une image clé.
+- Un paquet perdu d'une caméra est redemandé (NACK) et renvoyé (RTX) dans les 300 ms du tampon de gigue. S'il
+  n'arrive pas à temps, le dépaqueteur ne transmet plus rien jusqu'à une image clé et en demande une à l'émetteur
+  (RTCP PLI) ; la demande remonte jusqu'à l'`appsrc` de la connexion, et `WebRtcPeer` la transmet à l'encodeur du
+  flux que reçoit ce participant, au plus une fois toutes les 0,5 s par flux. La tuile garde un instant la dernière
+  image entière au lieu de dessiner de nouvelles images par-dessus celle qui a été perdue. La cadence du flux
+  économique ne fait que supprimer des images : elle ne comble pas les minutes où sa vanne était fermée avec des
+  copies de la dernière image d'avant.
 - Sous macOS, libmpv ouvre sa propre fenêtre (pas d'intégration sans l'API de rendu).
 - Les éléments Avalonia ne peuvent pas être dessinés par-dessus la zone vidéo (airspace), donc les indications
   s'affichent à la place de la vidéo, et les réactions et traits du stylo dans une fenêtre transparente séparée qui

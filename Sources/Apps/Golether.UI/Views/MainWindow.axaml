@@ -1143,6 +1143,8 @@
                           </Grid>
                         </StackPanel>
                       </Border>
+                      <!-- The outline of the tile, drawn over the picture so its rounded corners stay whole. -->
+                      <Border Classes="tileFrame" IsHitTestVisible="False" />
                       <!-- Dims the tile while it is dragged to another place. -->
                       <Border Classes="dragVeil" IsHitTestVisible="False" />
                       <!--

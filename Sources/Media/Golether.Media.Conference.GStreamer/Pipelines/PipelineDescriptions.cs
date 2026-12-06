@@ -13,6 +13,11 @@ internal static class PipelineDescriptions
     /// <summary>
     /// Builds the video capture description: a preview, the usual encoder and the economy encoder behind a valve.
     /// </summary>
+    /// <remarks>
+    /// The frame rate of the economy stream only drops frames (<c>drop-only</c>). The valve stays shut for minutes
+    /// while nobody needs the stream, and a usual <c>videorate</c> made up the pause when it opened: as many copies of
+    /// the last frame before it as the pause had frames, a picture of minutes ago, out of the encoder in a burst.
+    /// </remarks>
     /// <param name="sources">The elements of the platform.</param>
     /// <param name="camera">The camera or <see langword="null"/> for the default.</param>
     /// <param name="videoBitrate">The bitrate of the usual stream, bits per second.</param>
@@ -29,7 +34,7 @@ internal static class PipelineDescriptions
                "split. ! queue leaky=downstream max-size-buffers=5 ! videoconvert ! video/x-raw,format=I420 ! " +
                $"vp8enc deadline=1 cpu-used=8 target-bitrate={videoBitrate} keyframe-max-dist=30 lag-in-frames=0 " +
                "error-resilient=partitions threads=2 ! appsink name=venc emit-signals=true sync=false max-buffers=10 drop=true " +
-               "split. ! queue leaky=downstream max-size-buffers=5 ! valve name=lowgate drop=true drop-mode=forward-sticky-events ! videoscale ! videorate ! " +
+               "split. ! queue leaky=downstream max-size-buffers=5 ! valve name=lowgate drop=true drop-mode=forward-sticky-events ! videoscale ! videorate drop-only=true ! " +
                "video/x-raw,width=320,height=180,framerate=10/1,pixel-aspect-ratio=1/1 ! videoconvert ! video/x-raw,format=I420 ! " +
                $"vp8enc deadline=1 cpu-used=16 target-bitrate={lowVideoBitrate} keyframe-max-dist=10 lag-in-frames=0 " +
                "error-resilient=partitions threads=1 ! appsink name=venclow emit-signals=true sync=false async=false max-buffers=10 drop=true";
