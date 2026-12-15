@@ -10,6 +10,7 @@ using Golether.Core.Time;
 using Golether.Localization;
 using Golether.Media.Conference;
 using Golether.Media.Player.Mpv;
+using Golether.Media.Streaming.Caching;
 using Golether.Media.Streaming.Gallery;
 using Golether.Security.Admission;
 using Golether.Security.Identity;
@@ -136,6 +137,11 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
     /// The invitation with the ticket that brings this device back, or <see langword="null"/>.
     /// </summary>
     private Invite? _reconnectInvite;
+
+    /// <summary>
+    /// The pieces of the film this device downloaded, kept for the session that comes back after a broken connection.
+    /// </summary>
+    private readonly ChunkCacheKeeper _mediaCaches = new();
 
     /// <summary>
     /// Stops the reconnection attempts.
@@ -448,6 +454,7 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
         // player and the cameras with the new one: it is released before the new one starts, or its shutdown would
         // stop what the new session has just started.
         _reconnectInvite = null;
+        _mediaCaches.Clear();
         Attach(hosting);
         _hosting = hosting;
         await ReleaseAsync(session).ConfigureAwait(false);
@@ -513,6 +520,9 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
     {
         await ReleaseEndedAsync().ConfigureAwait(false);
         EnsureIdle();
+
+        // A new session starts with nothing of the previous one.
+        _mediaCaches.Clear();
         await JoinAsync(Invite.ParseLink(inviteLink), displayName, returning: false, cancellationToken).ConfigureAwait(false);
     }
 
@@ -675,6 +685,7 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
 
         _reconnectInvite = null;
         ReconnectMessage = string.Empty;
+        _mediaCaches.Clear();
         var hosting = Interlocked.Exchange(ref _hosting, null);
         var participant = Interlocked.Exchange(ref _participant, null);
 
@@ -915,6 +926,7 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
         {
             FollowsMoves = true,
             Candidacy = CreateOffer(),
+            MediaCaches = _mediaCaches,
         };
         Attach(participant);
         return participant;
@@ -956,6 +968,7 @@ public sealed class SessionService : ISessionService, IReconnectionClient, IAsyn
             ReferenceEquals(Interlocked.CompareExchange(ref _participant, null, ended), ended))
         {
             _reconnectInvite = null;
+            _mediaCaches.Clear();
             await ended.DisposeAsync().ConfigureAwait(false);
             await ReleaseSignalConnectorAsync().ConfigureAwait(false);
         }

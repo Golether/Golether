@@ -259,8 +259,13 @@ rendezvous room and the port on the router. So a new host does not take over rig
 
 - `MediaDescriptor`: name, size, piece size, a quick identifier (SHA-256 of the size and three 1 MiB samples).
 - `ChunkServer` gives out pieces with their SHA-256; the client checks the hash and the length.
-- `RemoteChunkSource` removes duplicate requests and re-creates failed streams (3 attempts).
+- `RemoteChunkSource` removes duplicate requests and re-creates failed streams (8 attempts; from the third one they
+  wait 0.5, 1, 2 and then 4 s, so a break of the line of some twenty seconds makes the player wait instead of failing
+  its read).
 - `CachedMediaReader` keeps pieces in memory (LRU, 1 GiB) and reads 32 pieces ahead in batches of 4.
+- The pieces outlive a broken connection: the session that comes back takes the cache of the same film
+  (`ChunkCacheKeeper`, the same key, size and piece size) and goes on from it instead of downloading the film again.
+  The cache is given back when the device leaves the session or joins another one.
 - `MediaReadStream` is given to libmpv through `mpv_stream_cb_add_ro`; a read is cancelled through `cancel_fn`.
 - A participant with the same file (the quick identifier matches) plays it from disk.
 - **Loaded indicator.** The player reports which ranges are already in the cache (`demuxer-cache-state` of mpv), and
@@ -280,11 +285,17 @@ rendezvous room and the port on the router. So a new host does not take over rig
   they leave the computer evenly instead of in bursts of 256 KiB.
 - **The cameras have the last word.** Their connection may take another way than the file (through the relay of the
   host, in a TCP connection of its own) and wait in a queue the clock probes do not see. So every measurement of it
-  (every 2 s) is judged by `MediaPathMonitor`: 5 % losses, a round trip 150 ms above the usual one or 0.5 s at all mean
+  (every 2 s) is judged by `MediaPathMonitor`: 5 % losses, a round trip 150 ms above the usual one or 1.5 s at all mean
   it suffers. Then the file is held to half the rate it really moved at (`TransferCap`); the limit grows back by a tenth
   with each sound measurement and goes away once it no longer holds the file back. Both sides do it: the participant for
   what it downloads and shares, the host for what it sends to that participant. The usual round trip is forgotten when
   the connection comes up anew, because the new one may take another way.
+- **The film comes first.** On a long route (another continent, a mobile network) the round trips and the cameras look
+  bad all the time, whatever the file does, and the limits above used to sink to their lowest rate (1 Mbit/s), far
+  below the bitrate of a film: a second of the film took several seconds to come. So both sides keep a floor
+  (`PlaybackFloor`): the film is never held below 1.5 times its average bitrate (the size over the duration), and a
+  participant whose player has less than 10 s ahead, waits for data or has not opened the film yet gets the pieces
+  without any limit. The cameras take what the film leaves.
 
 ## Security
 
@@ -637,10 +648,14 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   others' from the received sound.
 - On Windows mpv creates its window disabled (`WS_DISABLED`), so clicks on the video are caught by the container
   window `VideoHost` (a replaced window procedure); on Linux and macOS clicks arrive through mpv input bindings.
-- Camera quality adapts to every participant: with losses ≥ 5 % or a round trip ≥ 0.5 s (two probes in a row,
-  `webrtcbin` statistics) a participant gets an economy stream of 320×180 at 10 frames/s, and after five good probes
-  the usual 640×360 returns. The economy encoder works only while somebody needs it; the switch happens on a key
-  frame.
+- Camera quality adapts to every participant: with losses ≥ 5 %, a round trip 250 ms above the usual
+  one (the smallest of the last five minutes) or ≥ 1.5 s at all (two probes in a row, `webrtcbin` statistics) a
+  participant gets an economy stream of 320×180 at 10 frames/s, and after five good probes (losses ≤ 1 %, less than
+  100 ms above the usual round trip) the usual 640×360 returns. A long round trip alone is no reason: a participant
+  on another continent has 300–500 ms of it on an empty line, and with a fixed bound of 0.5 s such a participant got
+  the economy picture for good. The economy stream makes a key frame every 3 s: at its low bitrate a key frame every
+  second left the frames between them in coarse blocks, and a receiver that lost a piece asks for one anyway.
+  The economy encoder works only while somebody needs it; the switch happens on a key frame.
 - A lost packet of a camera is asked for again (NACK) and sent again (RTX) within the 300 ms of the jitter buffer.
   When it does not come in time, the depayloader passes nothing until a key frame and asks the sender for one
   (RTCP PLI); the request comes upstream to the `appsrc` of the connection, and `WebRtcPeer` hands it to the encoder

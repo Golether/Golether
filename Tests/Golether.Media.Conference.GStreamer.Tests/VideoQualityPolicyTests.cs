@@ -49,6 +49,49 @@ public sealed class VideoQualityPolicyTests
     }
 
     /// <summary>
+    /// A participant on another continent keeps the full picture with its usual long round trip and small changes of
+    /// it; a queue above it lowers the picture, and once the queue is gone the full one comes back. With a fixed bound
+    /// of half a second such a participant got the economy picture all the time and never got the full one back.
+    /// </summary>
+    [Fact]
+    public void LongRoute_IsJudgedByItsQueue()
+    {
+        var policy = new VideoQualityPolicy();
+        const double LINE = 0.35;
+
+        for (var i = 0; i < 10; i++)
+        {
+            Assert.False(policy.Update(0, LINE + (i % 2 * 0.15)));
+        }
+
+        Assert.Equal(VideoQuality.High, policy.Quality);
+        Assert.False(policy.Update(0, LINE + VideoQualityPolicy.BAD_QUEUE + 0.05));
+        Assert.True(policy.Update(0, LINE + VideoQualityPolicy.BAD_QUEUE + 0.1));
+        Assert.Equal(VideoQuality.Low, policy.Quality);
+
+        for (var i = 0; i < VideoQualityPolicy.SAMPLES_TO_RAISE - 1; i++)
+        {
+            Assert.False(policy.Update(0, LINE + 0.05));
+        }
+
+        Assert.True(policy.Update(0, LINE));
+        Assert.Equal(VideoQuality.High, policy.Quality);
+    }
+
+    /// <summary>
+    /// A round trip no conversation survives is bad whatever the usual one was.
+    /// </summary>
+    [Fact]
+    public void HugeRoundTrip_IsBadOnItsOwn()
+    {
+        var policy = new VideoQualityPolicy();
+
+        Assert.False(policy.Update(0, VideoQualityPolicy.BAD_ROUND_TRIP));
+        Assert.True(policy.Update(0, VideoQualityPolicy.BAD_ROUND_TRIP));
+        Assert.Equal(VideoQuality.Low, policy.Quality);
+    }
+
+    /// <summary>
     /// Missing statistics change nothing.
     /// </summary>
     [Fact]

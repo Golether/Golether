@@ -11,9 +11,21 @@ namespace Golether.Media.Streaming.Protocol;
 public sealed class RemoteChunkSource : IChunkSource
 {
     /// <summary>
-    /// The number of attempts per chunk.
+    /// The number of attempts per chunk: with the pauses between them they outlast a break of the line of some
+    /// twenty seconds, so a short break makes the player wait instead of failing its read.
     /// </summary>
-    private const int ATTEMPTS = 5;
+    private const int ATTEMPTS = 8;
+
+    /// <summary>
+    /// The pause after the second failed attempt; it doubles after each next one up to <see cref="_longestPause"/>.
+    /// The first failure is retried at once: it is usually one stream that died, and a new one is opened.
+    /// </summary>
+    private static readonly TimeSpan _firstPause = TimeSpan.FromMilliseconds(500);
+
+    /// <summary>
+    /// The longest pause between two attempts.
+    /// </summary>
+    private static readonly TimeSpan _longestPause = TimeSpan.FromSeconds(4);
 
     /// <summary>
     /// Opens a new data stream to the host.
@@ -95,6 +107,11 @@ public sealed class RemoteChunkSource : IChunkSource
     /// film of the session takes them over instead of opening its own.
     /// </summary>
     public Func<Stream, ValueTask>? KeepStream { get; init; }
+
+    /// <summary>
+    /// Gets the source of time the pauses between attempts are measured by.
+    /// </summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 
     /// <summary>
     /// Gets the total number of bytes received.
@@ -215,11 +232,35 @@ public sealed class RemoteChunkSource : IChunkSource
 
                     _slots.Release();
                 }
+
+                // The pause waits without a stream of the host: the other pieces go on meanwhile.
+                if (PauseAfter(attempt) is { } pause)
+                {
+                    await Task.Delay(pause, TimeProvider, token).ConfigureAwait(false);
+                }
             }
         }
         finally
         {
             _inFlight.TryRemove(index, out _);
         }
+    }
+
+    /// <summary>
+    /// Chooses the pause after a failed attempt: none after the first, then growing, so a line that broke for a
+    /// while is not hammered and the attempts last long enough for it to come back.
+    /// </summary>
+    /// <param name="attempt">The number of the failed attempt, from 1.</param>
+    /// <returns>The pause, or <see langword="null"/> for none.</returns>
+    internal static TimeSpan? PauseAfter(int attempt)
+    {
+        if (attempt < 2)
+        {
+            return null;
+        }
+
+        var doubled = _firstPause * Math.Pow(2, Math.Min(attempt - 2, 16));
+
+        return doubled < _longestPause ? doubled : _longestPause;
     }
 }

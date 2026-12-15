@@ -274,8 +274,13 @@ Sitzung zieht zu ihm um.
 
 - `MediaDescriptor`: Name, Größe, Stückgröße, eine schnelle Kennung (SHA-256 der Größe und dreier Proben zu 1 MiB).
 - `ChunkServer` gibt Stücke mit ihrem SHA-256 aus; der Client prüft Hash und Länge.
-- `RemoteChunkSource` entfernt doppelte Anfragen und baut fehlgeschlagene Streams neu auf (3 Versuche).
+- `RemoteChunkSource` entfernt doppelte Anfragen und baut fehlgeschlagene Streams neu auf (8 Versuche; ab dem dritten
+  warten sie 0,5, 1, 2 und dann 4 s, sodass eine Unterbrechung der Leitung von etwa zwanzig Sekunden den Player warten
+  lässt, statt sein Lesen scheitern zu lassen).
 - `CachedMediaReader` hält Stücke im Speicher (LRU, 1 GiB) und liest 32 Stücke im Voraus in Paketen zu 4.
+- Die Stücke überdauern eine abgerissene Verbindung: Die Sitzung, die zurückkommt, übernimmt den Cache desselben Films
+  (`ChunkCacheKeeper`, derselbe Schlüssel, dieselbe Größe und Stückgröße) und macht damit weiter, statt den Film neu
+  zu laden. Der Cache wird freigegeben, wenn das Gerät die Sitzung verlässt oder einer anderen beitritt.
 - `MediaReadStream` wird libmpv über `mpv_stream_cb_add_ro` übergeben; ein Lesevorgang wird über `cancel_fn`
   abgebrochen.
 - Ein Teilnehmer mit derselben Datei (die schnelle Kennung stimmt überein) spielt sie von der Festplatte.
@@ -298,11 +303,17 @@ Sitzung zieht zu ihm um.
 - **Das letzte Wort haben die Kameras.** Ihre Verbindung kann einen anderen Weg nehmen als die Datei (über das Relay des
   Gastgebers, in einer eigenen TCP-Verbindung) und in einer Warteschlange stehen, die die Uhrproben nicht sehen. Deshalb
   bewertet `MediaPathMonitor` jede ihrer Messungen (alle 2 s): 5 % Verluste, eine Umlaufzeit 150 ms über der üblichen
-  oder überhaupt 0,5 s bedeuten, dass sie leidet. Dann wird die Datei auf die Hälfte der Rate begrenzt, mit der sie
+  oder überhaupt 1,5 s bedeuten, dass sie leidet. Dann wird die Datei auf die Hälfte der Rate begrenzt, mit der sie
   tatsächlich lief (`TransferCap`); die Grenze wächst mit jeder guten Messung um ein Zehntel und fällt weg, sobald sie
   die Datei nicht mehr bremst. Beide Seiten tun das: der Teilnehmer für das, was er lädt und weitergibt, der Gastgeber
   für das, was er diesem Teilnehmer sendet. Die übliche Umlaufzeit wird vergessen, wenn die Verbindung neu aufgebaut
   wird, denn die neue kann einen anderen Weg nehmen.
+- **Der Film geht vor.** Auf einem langen Weg (ein anderer Kontinent, ein Mobilfunknetz) sehen die Umlaufzeiten und
+  die Kameras ständig schlecht aus, was auch immer die Datei tut, und die Grenzen oben sanken auf ihre niedrigste Rate
+  (1 Mbit/s), weit unter der Bitrate eines Films: Eine Sekunde Film brauchte mehrere Sekunden. Darum halten beide
+  Seiten eine Untergrenze (`PlaybackFloor`): Der Film wird nie unter das 1,5-Fache seiner mittleren Bitrate (Größe
+  durch Dauer) gebremst, und ein Teilnehmer, dessen Player weniger als 10 s voraus hat, auf Daten wartet oder den Film
+  noch nicht geöffnet hat, bekommt die Stücke ganz ohne Grenze. Die Kameras nehmen, was der Film übrig lässt.
 
 ## Sicherheit
 
@@ -676,9 +687,14 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
   empfangenen Ton.
 - Unter Windows erstellt mpv sein Fenster deaktiviert (`WS_DISABLED`), daher fängt das Containerfenster `VideoHost`
   (eine ersetzte Fensterprozedur) die Klicks auf das Video; unter Linux und macOS kommen Klicks über mpv-Eingabebindungen.
-- Die Kameraqualität passt sich jedem Teilnehmer an: Bei Verlusten ≥ 5 % oder einer Umlaufzeit ≥ 0,5 s (zwei Proben
-  hintereinander, Statistik von `webrtcbin`) bekommt ein Teilnehmer einen Sparstrom mit 320×180 bei 10 Bildern/s, und
-  nach fünf guten Proben kehren die üblichen 640×360 zurück. Der Spar-Encoder arbeitet nur, solange ihn jemand braucht;
+- Die Kameraqualität passt sich jedem Teilnehmer an: Bei Verlusten ≥ 5 %, einer Umlaufzeit 250 ms über der üblichen
+  (der kleinsten der letzten fünf Minuten) oder überhaupt ≥ 1,5 s (zwei Proben hintereinander, Statistik von
+  `webrtcbin`) bekommt ein Teilnehmer einen Sparstrom mit 320×180 bei 10 Bildern/s, und nach fünf guten Proben
+  (Verluste ≤ 1 %, weniger als 100 ms über der üblichen Umlaufzeit) kehren die üblichen 640×360 zurück. Eine lange
+  Umlaufzeit allein ist kein Grund: Ein Teilnehmer auf einem anderen Kontinent hat 300–500 ms davon auf einer leeren
+  Leitung, und mit einer festen Grenze von 0,5 s bekam er den Sparstrom für immer. Der Sparstrom macht alle 3 s ein
+  Schlüsselbild: Bei seiner niedrigen Bitrate ließ eines pro Sekunde die Bilder dazwischen in groben Blöcken, und ein
+  Empfänger, der ein Stück verlor, fordert ohnehin eines an. Der Spar-Encoder arbeitet nur, solange ihn jemand braucht;
   der Wechsel geschieht auf einem Schlüsselbild.
 - Ein verlorenes Paket einer Kamera wird erneut angefordert (NACK) und erneut gesendet (RTX), innerhalb der 300 ms des
   Jitter-Puffers. Kommt es nicht rechtzeitig, gibt der Depayloader bis zu einem Schlüsselbild nichts weiter und bittet

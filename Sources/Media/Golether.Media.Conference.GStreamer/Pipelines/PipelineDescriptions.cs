@@ -17,6 +17,9 @@ internal static class PipelineDescriptions
     /// The frame rate of the economy stream only drops frames (<c>drop-only</c>). The valve stays shut for minutes
     /// while nobody needs the stream, and a usual <c>videorate</c> made up the pause when it opened: as many copies of
     /// the last frame before it as the pause had frames, a picture of minutes ago, out of the encoder in a burst.
+    /// The economy stream makes a key frame every three seconds, not every second: a key frame takes several times the
+    /// bits of a usual one, and at its low bitrate one a second left the frames between them in coarse blocks. A
+    /// receiver that lost a piece asks for a key frame anyway (PLI) and gets it at once.
     /// </remarks>
     /// <param name="sources">The elements of the platform.</param>
     /// <param name="camera">The camera or <see langword="null"/> for the default.</param>
@@ -36,7 +39,7 @@ internal static class PipelineDescriptions
                "error-resilient=partitions threads=2 ! appsink name=venc emit-signals=true sync=false max-buffers=10 drop=true " +
                "split. ! queue leaky=downstream max-size-buffers=5 ! valve name=lowgate drop=true drop-mode=forward-sticky-events ! videoscale ! videorate drop-only=true ! " +
                "video/x-raw,width=320,height=180,framerate=10/1,pixel-aspect-ratio=1/1 ! videoconvert ! video/x-raw,format=I420 ! " +
-               $"vp8enc deadline=1 cpu-used=16 target-bitrate={lowVideoBitrate} keyframe-max-dist=10 lag-in-frames=0 " +
+               $"vp8enc deadline=1 cpu-used=16 target-bitrate={lowVideoBitrate} keyframe-max-dist=30 lag-in-frames=0 " +
                "error-resilient=partitions threads=1 ! appsink name=venclow emit-signals=true sync=false async=false max-buffers=10 drop=true";
     }
 

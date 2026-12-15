@@ -271,8 +271,13 @@ muda a él.
 - `MediaDescriptor`: nombre, tamaño, tamaño de pieza, un identificador rápido (SHA-256 del tamaño y de tres muestras de
   1 MiB).
 - `ChunkServer` entrega piezas con su SHA-256; el cliente comprueba el hash y la longitud.
-- `RemoteChunkSource` quita peticiones duplicadas y recrea los flujos fallidos (3 intentos).
+- `RemoteChunkSource` quita peticiones duplicadas y recrea los flujos fallidos (8 intentos; desde el tercero esperan
+  0,5, 1, 2 y luego 4 s, así que un corte de la línea de unos veinte segundos hace esperar al reproductor en vez de
+  hacer fallar su lectura).
 - `CachedMediaReader` guarda piezas en memoria (LRU, 1 GiB) y lee 32 piezas por adelantado en lotes de 4.
+- Las piezas sobreviven a una conexión rota: la sesión que vuelve toma la caché de la misma película
+  (`ChunkCacheKeeper`, la misma clave, tamaño y tamaño de pieza) y sigue desde ella en vez de descargar la película otra
+  vez. La caché se libera cuando el dispositivo sale de la sesión o se une a otra.
 - `MediaReadStream` se entrega a libmpv mediante `mpv_stream_cb_add_ro`; una lectura se cancela mediante `cancel_fn`.
 - Un participante con el mismo archivo (el identificador rápido coincide) lo reproduce desde el disco.
 - **Indicador de carga.** El reproductor informa de qué rangos ya están en la caché (`demuxer-cache-state` de mpv), y la
@@ -294,11 +299,18 @@ muda a él.
 - **La última palabra la tienen las cámaras.** Su conexión puede ir por otro camino que el archivo (por el relé del
   anfitrión, en una conexión TCP propia) y esperar en una cola que las sondas del reloj no ven. Por eso
   `MediaPathMonitor` juzga cada medición suya (cada 2 s): un 5 % de pérdidas, un tiempo de ida y vuelta 150 ms por
-  encima del habitual o de 0,5 s en absoluto significan que sufre. Entonces el archivo se limita a la mitad de la
+  encima del habitual o de 1,5 s en absoluto significan que sufre. Entonces el archivo se limita a la mitad de la
   velocidad a la que de verdad iba (`TransferCap`); el límite crece una décima con cada medición buena y desaparece
   cuando ya no frena el archivo. Lo hacen ambos lados: el participante para lo que descarga y comparte, el anfitrión
   para lo que envía a ese participante. El tiempo habitual se olvida cuando la conexión se levanta de nuevo, porque la
   nueva puede ir por otro camino.
+- **La película va primero.** En una ruta larga (otro continente, una red móvil) los tiempos de ida y vuelta y las
+  cámaras parecen malos todo el tiempo, haga lo que haga el archivo, y los límites de arriba bajaban a su velocidad
+  mínima (1 Mbit/s), muy por debajo de la tasa de bits de una película: un segundo de película tardaba varios segundos
+  en llegar. Por eso ambos lados mantienen un suelo (`PlaybackFloor`): la película nunca se frena por debajo de 1,5
+  veces su tasa de bits media (el tamaño entre la duración), y un participante cuyo reproductor tiene menos de 10 s por
+  delante, espera datos o aún no abrió la película recibe las piezas sin ningún límite. Las cámaras toman lo que la
+  película deja.
 
 ## Seguridad
 
@@ -666,10 +678,15 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
 - En Windows, mpv crea su ventana deshabilitada (`WS_DISABLED`), así que los clics en el vídeo los captura la ventana
   contenedora `VideoHost` (un procedimiento de ventana sustituido); en Linux y macOS los clics llegan mediante los
   enlaces de entrada de mpv.
-- La calidad de la cámara se adapta a cada participante: con pérdidas ≥ 5 % o un tiempo de ida y vuelta ≥ 0,5 s (dos
-  sondas seguidas, estadísticas de `webrtcbin`) un participante recibe un flujo económico de 320×180 a 10 fotogramas/s,
-  y tras cinco sondas buenas vuelve el habitual de 640×360. El codificador económico solo trabaja mientras alguien lo
-  necesita; el cambio ocurre en un fotograma clave.
+- La calidad de la cámara se adapta a cada participante: con pérdidas ≥ 5 %, un tiempo de ida y vuelta 250 ms por
+  encima del habitual (el menor de los últimos cinco minutos) o ≥ 1,5 s en absoluto (dos sondas seguidas, estadísticas
+  de `webrtcbin`) un participante recibe un flujo económico de 320×180 a 10 fotogramas/s, y tras cinco sondas buenas
+  (pérdidas ≤ 1 %, menos de 100 ms por encima del tiempo habitual) vuelve el habitual de 640×360. Un tiempo de ida y
+  vuelta largo por sí solo no es motivo: un participante en otro continente tiene 300–500 ms en una línea vacía, y con
+  un límite fijo de 0,5 s recibía el flujo económico para siempre. El flujo económico hace un fotograma clave cada 3 s:
+  con su baja tasa de bits, uno por segundo dejaba los fotogramas intermedios en bloques gruesos, y un receptor que
+  perdió una pieza pide uno de todos modos. El codificador económico solo trabaja mientras alguien lo necesita; el
+  cambio ocurre en un fotograma clave.
 - Un paquete perdido de una cámara se vuelve a pedir (NACK) y se vuelve a enviar (RTX) dentro de los 300 ms del búfer
   de fluctuación. Si no llega a tiempo, el desempaquetador no pasa nada hasta un fotograma clave y pide uno al emisor
   (RTCP PLI); la petición sube hasta el `appsrc` de la conexión, y `WebRtcPeer` la entrega al codificador del flujo

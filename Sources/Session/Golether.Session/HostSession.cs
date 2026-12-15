@@ -1607,8 +1607,9 @@ public sealed class HostSession : IAsyncDisposable
 
                 // The participant measures how much its line takes beside the voices; the pieces go out at that rate
                 // in small parts instead of bursts. An earlier version reports nothing and gets the speed of the line.
-                // The cameras may hold the file back further (OnMediaPathMeasured).
-                connection.Pacer.Rate = connection.MediaCap.Apply(connection.Status.TransferRate);
+                // The cameras may hold the file back further (OnMediaPathMeasured), but not below what the player of
+                // the participant needs.
+                connection.Pacer.Rate = SendingRate(connection);
                 break;
 
             case CandidacyMessage candidacy when connection.FollowsMoves &&
@@ -1699,8 +1700,34 @@ public sealed class HostSession : IAsyncDisposable
             return;
         }
 
-        connection.Pacer.Rate = connection.MediaCap.Apply(governing);
-        var limit = connection.MediaCap.Limit;
+        connection.Pacer.Rate = SendingRate(connection);
+        LogMediaCap(peer, before, connection.MediaCap.Limit);
+    }
+
+    /// <summary>
+    /// Chooses the rate the film goes to a participant at: the rate the participant asked for, lower when the cameras
+    /// hold the file back, but never below what its player needs (<see cref="PlaybackFloor"/>).
+    /// </summary>
+    /// <param name="connection">The participant.</param>
+    /// <returns>The rate in bytes per second, or <see langword="null"/> for no limit.</returns>
+    private long? SendingRate(Connection connection)
+    {
+        var status = connection.Status;
+        var limit = connection.MediaCap.Apply(status?.TransferRate);
+        var film = _localStatus?.Snapshot;
+        var starving = status is not { IsBuffering: false };
+
+        return PlaybackFloor.Apply(limit, _media.Descriptor?.Length ?? 0, film?.Duration, status?.CacheAhead ?? TimeSpan.Zero, starving);
+    }
+
+    /// <summary>
+    /// Tells in the log how the limit the cameras put on the file to a participant changed.
+    /// </summary>
+    /// <param name="peer">The participant.</param>
+    /// <param name="before">The limit before, or <see langword="null"/> for none.</param>
+    /// <param name="limit">The limit now, or <see langword="null"/> for none.</param>
+    private void LogMediaCap(PeerId peer, long? before, long? limit)
+    {
         if (before is null)
         {
             _logger.LogInformation("The file to {Peer} makes room for the cameras: at most {Rate} KiB/s", peer.ToShortString(), limit / 1024);

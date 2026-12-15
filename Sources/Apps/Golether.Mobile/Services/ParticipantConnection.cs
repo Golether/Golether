@@ -6,6 +6,7 @@ using Golether.Core.Time;
 using Golether.Localization;
 using Golether.Media.Conference;
 using Golether.Media.Player.Mpv;
+using Golether.Media.Streaming.Caching;
 using Golether.Security.Admission;
 using Golether.Security.Invites;
 using Golether.Session;
@@ -75,6 +76,11 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
     /// The logger.
     /// </summary>
     private readonly ILogger<ParticipantConnection> _logger;
+
+    /// <summary>
+    /// The pieces of the film this phone downloaded, kept for the session that comes back after a broken connection.
+    /// </summary>
+    private readonly ChunkCacheKeeper _mediaCaches = new();
 
     /// <summary>
     /// The session of the moment, <see langword="null"/> once the user left.
@@ -242,6 +248,7 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
         }
 
         _ticket = null;
+        _mediaCaches.Clear();
         var session = Interlocked.Exchange(ref _session, null);
 
         // A device that took the session over holds no session here any more, and what follows the session follows
@@ -332,6 +339,7 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
             // The phone follows the session to another host, and offers to lead a small one itself.
             FollowsMoves = true,
             Candidacy = _prompt is null ? null : CreateOffer(),
+            MediaCaches = _mediaCaches,
         };
 
         session.Changed += (_, _) => OnSessionChanged(session);
@@ -468,6 +476,7 @@ public sealed class ParticipantConnection : IParticipantConnection, IReconnectio
         // The participant session shares the player and the cameras with the new one: it is released before the new
         // one starts, or its shutdown would stop what the new session has just started.
         _ticket = null;
+        _mediaCaches.Clear();
         _current.Detach();
         await session.DisposeAsync();
         await host.LeadAsync();

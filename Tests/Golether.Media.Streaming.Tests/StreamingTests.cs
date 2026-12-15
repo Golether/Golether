@@ -174,6 +174,20 @@ public sealed class StreamingTests : IAsyncLifetime
     }
 
     /// <summary>
+    /// The attempts to fetch a piece pause between them, longer each time up to a few seconds, so they outlast a
+    /// short break of the line instead of failing the read of the player at once.
+    /// </summary>
+    [Fact]
+    public void Retries_PauseLongerEachTime()
+    {
+        Assert.Null(RemoteChunkSource.PauseAfter(1));
+        Assert.Equal(TimeSpan.FromMilliseconds(500), RemoteChunkSource.PauseAfter(2));
+        Assert.Equal(TimeSpan.FromSeconds(1), RemoteChunkSource.PauseAfter(3));
+        Assert.Equal(TimeSpan.FromSeconds(4), RemoteChunkSource.PauseAfter(7));
+        Assert.Equal(TimeSpan.FromSeconds(4), RemoteChunkSource.PauseAfter(100));
+    }
+
+    /// <summary>
     /// A connection that opens and then never answers does not hang the film: after a short wait the piece is asked
     /// for again over a new connection. Connections made through two routers sometimes behave like this, carrying
     /// small messages and stopping dead on a large answer, with no error on either side.

@@ -271,8 +271,13 @@ déménage chez lui.
 - `MediaDescriptor` : nom, taille, taille de morceau, un identifiant rapide (SHA-256 de la taille et de trois
   échantillons de 1 Mio).
 - `ChunkServer` délivre des morceaux avec leur SHA-256 ; le client vérifie le hachage et la longueur.
-- `RemoteChunkSource` supprime les requêtes en double et recrée les flux en échec (3 tentatives).
+- `RemoteChunkSource` supprime les requêtes en double et recrée les flux en échec (8 tentatives ; à partir de la
+  troisième elles attendent 0,5, 1, 2 puis 4 s, si bien qu'une coupure de la ligne d'une vingtaine de secondes fait
+  attendre le lecteur au lieu de faire échouer sa lecture).
 - `CachedMediaReader` garde les morceaux en mémoire (LRU, 1 Gio) et lit 32 morceaux d'avance par lots de 4.
+- Les morceaux survivent à une connexion rompue : la session qui revient reprend le cache du même film
+  (`ChunkCacheKeeper`, même clé, même taille et même taille de morceau) et continue à partir de lui au lieu de
+  retélécharger le film. Le cache est rendu quand l'appareil quitte la session ou en rejoint une autre.
 - `MediaReadStream` est confié à libmpv via `mpv_stream_cb_add_ro` ; une lecture est annulée via `cancel_fn`.
 - Un participant qui a le même fichier (l'identifiant rapide correspond) le lit depuis le disque.
 - **Indicateur de chargement.** Le lecteur signale quelles plages sont déjà dans le cache (`demuxer-cache-state` de mpv),
@@ -293,11 +298,18 @@ déménage chez lui.
 - **Le dernier mot revient aux caméras.** Leur connexion peut prendre un autre chemin que le fichier (par le relais de
   l'hôte, dans une connexion TCP à elle) et attendre dans une file que les sondes d'horloge ne voient pas. C'est
   pourquoi `MediaPathMonitor` juge chacune de ses mesures (toutes les 2 s) : 5 % de pertes, un aller-retour 150 ms
-  au-dessus de l'habituel ou de 0,5 s tout court signifient qu'elle souffre. Le fichier est alors limité à la moitié du
+  au-dessus de l'habituel ou de 1,5 s tout court signifient qu'elle souffre. Le fichier est alors limité à la moitié du
   débit auquel il passait réellement (`TransferCap`) ; la limite remonte d'un dixième à chaque bonne mesure et disparaît
   quand elle ne freine plus le fichier. Les deux côtés le font : le participant pour ce qu'il télécharge et partage,
   l'hôte pour ce qu'il envoie à ce participant. L'aller-retour habituel est oublié quand la connexion se rétablit, car
   la nouvelle peut prendre un autre chemin.
+- **Le film passe d'abord.** Sur une route longue (un autre continent, un réseau mobile), les allers-retours et les
+  caméras semblent mauvais en permanence, quoi que fasse le fichier, et les limites ci-dessus tombaient à leur débit le
+  plus bas (1 Mbit/s), bien en dessous du débit d'un film : une seconde de film mettait plusieurs secondes à arriver.
+  Les deux côtés gardent donc un plancher (`PlaybackFloor`) : le film n'est jamais freiné en dessous de 1,5 fois son
+  débit moyen (la taille divisée par la durée), et un participant dont le lecteur a moins de 10 s d'avance, attend des
+  données ou n'a pas encore ouvert le film reçoit les morceaux sans aucune limite. Les caméras prennent ce que le film
+  laisse.
 
 ## Sécurité
 
@@ -673,10 +685,15 @@ dotnet publish Sources/Apps/Golether.Browser -c Release -o artifacts/browser
 - Sous Windows, mpv crée sa fenêtre désactivée (`WS_DISABLED`), donc les clics sur la vidéo sont captés par la fenêtre
   conteneur `VideoHost` (une procédure de fenêtre remplacée) ; sous Linux et macOS, les clics arrivent par les liaisons
   d'entrée de mpv.
-- La qualité de la caméra s'adapte à chaque participant : avec des pertes ≥ 5 % ou un aller-retour ≥ 0,5 s (deux sondes
-  de suite, statistiques de `webrtcbin`), un participant reçoit un flux économique de 320×180 à 10 images/s, et après
-  cinq bonnes sondes le 640×360 habituel revient. L'encodeur économique ne travaille que tant que quelqu'un en a besoin ;
-  le basculement se fait sur une image clé.
+- La qualité de la caméra s'adapte à chaque participant : avec des pertes ≥ 5 %, un aller-retour 250 ms au-dessus de
+  l'habituel (le plus petit des cinq dernières minutes) ou ≥ 1,5 s tout court (deux sondes de suite, statistiques de
+  `webrtcbin`), un participant reçoit un flux économique de 320×180 à 10 images/s, et après cinq bonnes sondes
+  (pertes ≤ 1 %, moins de 100 ms au-dessus de l'aller-retour habituel) le 640×360 habituel revient. Un long
+  aller-retour seul n'est pas une raison : un participant sur un autre continent en a 300 à 500 ms sur une ligne vide,
+  et avec une borne fixe de 0,5 s il recevait le flux économique pour de bon. Le flux économique fait une image clé
+  toutes les 3 s : à son faible débit, une par seconde laissait les images intermédiaires en gros blocs, et un récepteur
+  qui a perdu un morceau en demande une de toute façon. L'encodeur économique ne travaille que tant que quelqu'un en a
+  besoin ; le basculement se fait sur une image clé.
 - Un paquet perdu d'une caméra est redemandé (NACK) et renvoyé (RTX) dans les 300 ms du tampon de gigue. S'il
   n'arrive pas à temps, le dépaqueteur ne transmet plus rien jusqu'à une image clé et en demande une à l'émetteur
   (RTCP PLI) ; la demande remonte jusqu'à l'`appsrc` de la connexion, et `WebRtcPeer` la transmet à l'encodeur du

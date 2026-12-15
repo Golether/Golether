@@ -514,6 +514,13 @@ public sealed class ParticipantSession : IAsyncDisposable
     public HostOffer? Candidacy { get; init; }
 
     /// <summary>
+    /// Gets the keeper of the downloaded pieces shared by the sessions of one device, so a session that comes back
+    /// after a broken connection keeps what the broken one had; <see langword="null"/> gives every film a cache of its
+    /// own.
+    /// </summary>
+    public ChunkCacheKeeper? MediaCaches { get; init; }
+
+    /// <summary>
     /// Gets the identifier of this device.
     /// </summary>
     public PeerId LocalPeer => _localPeer;
@@ -1743,8 +1750,9 @@ public sealed class ParticipantSession : IAsyncDisposable
             _loggerFactory.CreateLogger<RemoteChunkSource>())
         {
             KeepStream = KeepMediaStreamAsync,
+            TimeProvider = _timeProvider,
         };
-        var cache = new ChunkCache(_options.MediaCacheCapacity);
+        var cache = MediaCaches?.Take(media, _options.MediaCacheCapacity) ?? new ChunkCache(_options.MediaCacheCapacity);
         IChunkSource chunks = source;
         if (_conferenceMedia is { IsAvailable: true } conference)
         {
@@ -1883,7 +1891,7 @@ public sealed class ParticipantSession : IAsyncDisposable
             BytesFromPeers = _swarm?.BytesFromPeers ?? 0,
             BytesToPeers = _sharing?.Exchange.BytesSent ?? 0,
             GalleryView = galleryView,
-            TransferRate = _mediaCap.Apply(_transferRate.Rate),
+            TransferRate = DownloadRate(),
         };
     }
 
@@ -1913,22 +1921,44 @@ public sealed class ParticipantSession : IAsyncDisposable
         var limited = (downloadsLimited || uploadsLimited) && (cap is null || cap >= _transferRate.Rate);
         if (_transferRate.Update(TimeSpan.FromMicroseconds(roundTrip), limited))
         {
-            ApplyTransferRate();
             _logger.LogDebug(
                 "File rate {Rate} KiB/s (queue {Queue:0} ms)",
                 _transferRate.Rate / 1024,
                 _transferRate.QueueDelay?.TotalMilliseconds ?? 0);
         }
+
+        // The floor of the film follows the buffer of the player, which changes without any change of the rate.
+        ApplyTransferRate();
     }
 
     /// <summary>
-    /// Sets the pacers to the rate of the line, or lower when the cameras hold the file back.
+    /// Sets the pacers to the rate of the line, or lower when the cameras hold the file back; the film this device
+    /// watches never goes below what its player needs.
     /// </summary>
     private void ApplyTransferRate()
     {
-        var rate = _mediaCap.Apply(_transferRate.Rate) ?? _transferRate.Rate;
-        _downloads.Rate = rate;
-        _uploads.Rate = rate;
+        _downloads.Rate = DownloadRate();
+        _uploads.Rate = _mediaCap.Apply(_transferRate.Rate) ?? _transferRate.Rate;
+    }
+
+    /// <summary>
+    /// Chooses the rate the film may come to this device at: the rate of the line, lower when the cameras hold the
+    /// file back, but never below what the player needs (<see cref="PlaybackFloor"/>).
+    /// </summary>
+    /// <returns>The rate in bytes per second, or <see langword="null"/> for no limit.</returns>
+    private long? DownloadRate()
+    {
+        var limit = _mediaCap.Apply(_transferRate.Rate) ?? _transferRate.Rate;
+        var snapshot = _localStatus?.Snapshot;
+        long length;
+        lock (_gate)
+        {
+            length = _media?.Length ?? 0;
+        }
+
+        var starving = snapshot is not { IsLoaded: true, IsBuffering: false };
+
+        return PlaybackFloor.Apply(limit, length, snapshot?.Duration, snapshot?.CacheAhead ?? TimeSpan.Zero, starving);
     }
 
     /// <summary>
